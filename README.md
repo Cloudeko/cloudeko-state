@@ -38,9 +38,8 @@ The service serves `cloudeko.state.v1.StateService` on the socket:
 
 Every call but `Connect` sends the token of a connection in `Authorization: Bearer <TOKEN>`.
 
-Each release has the native binary for Linux on x64 and arm64, Windows on x64 and macOS on arm64, as
-`cloudeko-state-linux-x64.tar.gz`, `cloudeko-state-linux-arm64.tar.gz`, `cloudeko-state-windows-x64.zip` and
-`cloudeko-state-macos-arm64.tar.gz`.
+Each release has the native binary for Linux on x64 and arm64 and Windows on x64, as
+`cloudeko-state-linux-x64.tar.gz`, `cloudeko-state-linux-arm64.tar.gz` and `cloudeko-state-windows-x64.zip`.
 
 ## Modules
 
