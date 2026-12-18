@@ -1,0 +1,87 @@
+{
+  "schemaVersion" : "1",
+  "storage" : {
+    "namespaces" : [ {
+      "tables" : [ {
+        "id" : "cloudeko.state.sql.EntryRow",
+        "name" : "entries",
+        "columns" : [ {
+          "id" : "1",
+          "name" : "store",
+          "type" : {
+            "kind" : "text",
+            "length" : 63
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The name of the store."
+          } ]
+        }, {
+          "id" : "2",
+          "name" : "key",
+          "type" : {
+            "kind" : "bytes",
+            "length" : 1024
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The key, in UTF-8, so that keys sort by their bytes on every database."
+          } ]
+        }, {
+          "id" : "3",
+          "name" : "value",
+          "type" : {
+            "kind" : "text"
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The value, as JSON text."
+          } ]
+        }, {
+          "id" : "4",
+          "name" : "revision",
+          "type" : {
+            "kind" : "integer",
+            "size" : "INT64"
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The revision of the entry, which every write increments. The etag of the entry is the revision as text."
+          } ]
+        }, {
+          "id" : "5",
+          "name" : "expire_time",
+          "type" : {
+            "kind" : "timestamp"
+          },
+          "attributes" : [ {
+            "kind" : "comment",
+            "text" : "When the entry expires. Unset when it does not expire."
+          } ]
+        } ],
+        "attributes" : [ {
+          "kind" : "primary_key",
+          "name" : "pk_entries",
+          "columns" : [ "store", "key" ]
+        }, {
+          "kind" : "index",
+          "name" : "ix_entries_expire_time",
+          "columns" : [ "expire_time" ],
+          "unique" : false
+        }, {
+          "kind" : "comment",
+          "text" : "A row of the table `entries`: one entry of one store. The stores of a database share the table."
+        } ]
+      } ]
+    } ]
+  },
+  "storageHash" : "b5da31ff98454730"
+}

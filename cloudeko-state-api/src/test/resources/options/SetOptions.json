@@ -1,0 +1,39 @@
+{
+  "valid": [
+    {
+      "ttl": 60000,
+      "ifAbsent": false
+    },
+    {
+      "ifAbsent": true
+    },
+    {
+      "ifAbsent": false,
+      "etag": "1234"
+    }
+  ],
+  "unset": [
+    "ttl",
+    "etag"
+  ],
+  "invalid": [
+    {
+      "given": {
+        "ttl": -1
+      },
+      "error": "Field 'ttl' must be longer than 0 ms, not -1 ms."
+    },
+    {
+      "given": {
+        "ttl": 0
+      },
+      "error": "Field 'ttl' must be longer than 0 ms, not 0 ms."
+    },
+    {
+      "given": {
+        "etag": ""
+      },
+      "error": "Field 'etag' must not be empty."
+    }
+  ]
+}

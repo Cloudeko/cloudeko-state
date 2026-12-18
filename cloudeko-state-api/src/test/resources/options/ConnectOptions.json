@@ -1,0 +1,44 @@
+{
+  "valid": [
+    {
+      "driver": "MEMORY"
+    },
+    {
+      "driver": "SQL",
+      "url": "postgresql://db.example.com:5432/orders",
+      "username": "anne",
+      "idleTimeout": 600000
+    },
+    {
+      "driver": "REDIS",
+      "url": "redis://localhost:6379/0"
+    }
+  ],
+  "unset": [
+    "driver",
+    "url",
+    "username",
+    "password",
+    "idleTimeout"
+  ],
+  "invalid": [
+    {
+      "given": {
+        "url": ""
+      },
+      "error": "Field 'url' must not be empty."
+    },
+    {
+      "given": {
+        "username": ""
+      },
+      "error": "Field 'username' must not be empty."
+    },
+    {
+      "given": {
+        "idleTimeout": 0
+      },
+      "error": "Field 'idleTimeout' must be longer than 0 ms, not 0 ms."
+    }
+  ]
+}

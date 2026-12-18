@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>dev.cloudeko</groupId>
+    <artifactId>cloudeko-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>dev.cloudeko</groupId>
+  <artifactId>cloudeko-state-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>Cloudeko State</name>
+  <description>A state service: keys and values in memory, in Redis or in a SQL database, over connections.</description>
+  <url>https://github.com/cloudeko/cloudeko-state</url>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+    </license>
+  </licenses>
+
+  <scm>
+    <connection>scm:git:https://github.com/cloudeko/cloudeko-state.git</connection>
+    <developerConnection>scm:git:git@github.com:cloudeko/cloudeko-state.git</developerConnection>
+    <url>https://github.com/cloudeko/cloudeko-state</url>
+    <tag>HEAD</tag>
+  </scm>
+
+  <modules>
+    <module>cloudeko-state-api</module>
+    <module>cloudeko-state</module>
+    <module>cloudeko-state-memory</module>
+    <module>cloudeko-state-redis</module>
+    <module>cloudeko-state-sql</module>
+    <module>cloudeko-state-dist</module>
+  </modules>
+
+  <properties>
+    <github.repository>cloudeko-state</github.repository>
+
+    <cloudeko-data.version>0.1.1</cloudeko-data.version>
+    <cloudeko-schema.version>0.1.1</cloudeko-schema.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-state-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-state</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-state</artifactId>
+        <version>${project.version}</version>
+        <type>test-jar</type>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-state-memory</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-state-redis</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-state-sql</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-data</artifactId>
+        <version>${cloudeko-data.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-data-extension-protobuf</artifactId>
+        <version>${cloudeko-data.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-data-postgres</artifactId>
+        <version>${cloudeko-data.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-data-mariadb</artifactId>
+        <version>${cloudeko-data.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-data-sqlserver</artifactId>
+        <version>${cloudeko-data.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-data-sqlite</artifactId>
+        <version>${cloudeko-data.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cloudeko</groupId>
+        <artifactId>cloudeko-schema-protobuf</artifactId>
+        <version>${cloudeko-schema.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <repositories>
+    <repository>
+      <id>github</id>
+      <name>GitHub Packages</name>
+      <url>https://maven.pkg.github.com/cloudeko/*</url>
+    </repository>
+  </repositories>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

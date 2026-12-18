@@ -1,0 +1,269 @@
+syntax = "proto3";
+
+package cloudeko.state.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ServiceProto";
+option java_package = "dev.cloudeko.state.api.v1";
+
+// The state service: keys and values in stores, over connections. A caller connects to one store with `Connect`, and
+// every other call sends the token of that connection in the header `Authorization: Bearer <TOKEN>`. A call without a
+// token, or with a token that is not a live connection, fails with `UNAUTHENTICATED` before it does anything. Every
+// program that can connect to the socket can call the service. No response and no error contains a password.
+service StateService {
+  // Returns the version of the service and how many connections and backends it has.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse) {
+    option (google.api.http) = {get: "/v1/status"};
+  }
+
+  // Connects to a store and returns the token of the connection. The first connection to a backend opens it before
+  // the call returns. Fails with `INVALID_ARGUMENT` when a field is missing or out of range, naming the field, with
+  // `UNAVAILABLE` when the backend cannot be reached, and with `PERMISSION_DENIED` when the backend rejects the
+  // credentials. It needs no token.
+  rpc Connect(ConnectRequest) returns (Connection) {
+    option (google.api.http) = {
+      post: "/v1/connections"
+      body: "*"
+    };
+  }
+
+  // Ends the connection of the token. The token fails every later call with `UNAUTHENTICATED`.
+  rpc Disconnect(DisconnectRequest) returns (DisconnectResponse) {
+    option (google.api.http) = {
+      post: "/v1/connections:disconnect"
+      body: "*"
+    };
+  }
+
+  // Returns the entry of a key. Fails with `NOT_FOUND` when the key has no entry, and with `INVALID_ARGUMENT` when the
+  // key is not a key.
+  rpc GetEntry(GetEntryRequest) returns (Entry) {
+    option (google.api.http) = {
+      get: "/v1/entries/{key=*/**}"
+    };
+  }
+
+  // Writes the value of a key when the condition holds, and returns the entry with its new etag. Fails with `ABORTED`
+  // when the condition does not hold, and with `INVALID_ARGUMENT` when the key, the value or the ttl is not valid.
+  rpc SetEntry(SetEntryRequest) returns (Entry) {
+    option (google.api.http) = {
+      put: "/v1/entries/{key=*/**}"
+      body: "*"
+    };
+  }
+
+  // Deletes the entry of a key when the condition holds. Fails with `ABORTED` when the condition does not hold, and
+  // with `INVALID_ARGUMENT` when the key is not a key.
+  rpc DeleteEntry(DeleteEntryRequest) returns (DeleteEntryResponse) {
+    option (google.api.http) = {
+      delete: "/v1/entries/{key=*/**}"
+    };
+  }
+
+  // Lists the entries under a prefix, one page at a time, in the order of their keys. Fails with `INVALID_ARGUMENT`
+  // when the prefix, the page size or the page token is not valid.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse) {
+    option (google.api.http) = {
+      get: "/v1/entries"
+    };
+  }
+
+  // Deletes the entries under a prefix. Fails with `INVALID_ARGUMENT` when the prefix is not a prefix.
+  rpc DeleteEntries(DeleteEntriesRequest) returns (DeleteEntriesResponse) {
+    option (google.api.http) = {
+      post: "/v1/entries:delete"
+      body: "*"
+    };
+  }
+}
+
+// A request for the status of the service.
+message GetStatusRequest {
+}
+
+// The status of the service.
+message GetStatusResponse {
+  // The version of the service, such as `0.1.0`.
+  string version = 1;
+
+  // The number of live connections.
+  int32 connection_count = 2;
+
+  // The number of open backends, each of which one or more connections use.
+  int32 backend_count = 3;
+}
+
+// A request to connect to a store.
+message ConnectRequest {
+  // The name of the store. Required: 1 to 63 lower-case letters, digits and `-`, starting with a letter.
+  string store = 1;
+
+  // The driver of the store, with its settings. Required: exactly one.
+  oneof driver {
+    // A store in the memory of the service.
+    MemoryDriver memory = 2;
+
+    // A store in Redis.
+    RedisDriver redis = 3;
+
+    // A store in a SQL database.
+    SqlDriver sql = 4;
+  }
+
+  // How long the connection lives without a call: 10 s to 24 h. Unset, 15 min.
+  google.protobuf.Duration idle_timeout = 5;
+}
+
+// The settings of a store in the memory of the service. Its entries last until the service stops.
+message MemoryDriver {
+}
+
+// The settings of a store in Redis.
+message RedisDriver {
+  // The URL of Redis, such as `redis://localhost:6379/0`. Required. It must not contain a user or a password.
+  string url = 1;
+
+  // The user that logs in to Redis. Empty when Redis asks for a password only, or for none.
+  string username = 2;
+
+  // The password that logs in to Redis. Empty when Redis asks for none.
+  string password = 3;
+}
+
+// The settings of a store in a SQL database.
+message SqlDriver {
+  // The URL of the database. Required. `sqlite:<PATH>`, with a path relative to the data folder of the service, or
+  // `postgresql://`, `mariadb://` or `sqlserver://` with a host, a port and a database. It must not contain a user or a
+  // password.
+  string url = 1;
+
+  // The user that logs in to the database. Required for a server, empty for `sqlite:`.
+  string username = 2;
+
+  // The password that logs in to the database. Empty for `sqlite:`.
+  string password = 3;
+}
+
+// A connection to a store.
+message Connection {
+  // The token of the connection: 32 random bytes in base64url. Every other call sends it in the header
+  // `Authorization: Bearer <TOKEN>`.
+  string token = 1;
+
+  // The name of the store.
+  string store = 2;
+
+  // When the connection ends unless a call comes first.
+  google.protobuf.Timestamp expire_time = 3;
+}
+
+// A request to end the connection of the token.
+message DisconnectRequest {
+}
+
+// The response to `Disconnect`.
+message DisconnectResponse {
+}
+
+// The value of a key.
+message Entry {
+  // The key: 1 to 1024 bytes of non-empty segments separated by `/`, such as `anne/7`.
+  string key = 1;
+
+  // The value: any JSON value, at most 1 MiB as JSON.
+  google.protobuf.Value value = 2;
+
+  // The tag of this write of the entry, which changes on every write.
+  string etag = 3;
+
+  // When the entry expires. Unset when the entry does not expire.
+  google.protobuf.Timestamp expire_time = 4;
+}
+
+// When a write or a delete runs. An entry past its expiry counts as absent.
+message Condition {
+  // The condition. Required: exactly one.
+  oneof condition {
+    // Runs only when the key has no entry.
+    google.protobuf.Empty absent = 1;
+
+    // Runs only when the entry of the key has this etag.
+    string etag = 2;
+  }
+}
+
+// A request for the entry of a key.
+message GetEntryRequest {
+  // The key. Required.
+  string key = 1;
+}
+
+// A request to write the value of a key.
+message SetEntryRequest {
+  // The key. Required.
+  string key = 1;
+
+  // The value: any JSON value, at most 1 MiB as JSON. Required.
+  google.protobuf.Value value = 2;
+
+  // When to write. Unset, always.
+  Condition condition = 3;
+
+  // How long the entry lives: longer than zero and at most 365 days. Unset, the entry does not expire.
+  google.protobuf.Duration ttl = 4;
+}
+
+// A request to delete the entry of a key.
+message DeleteEntryRequest {
+  // The key. Required.
+  string key = 1;
+
+  // When to delete. Unset, always.
+  Condition condition = 2;
+}
+
+// The response to `DeleteEntry`.
+message DeleteEntryResponse {
+  // Set when an entry was deleted. Unset when the key had none.
+  bool deleted = 1;
+}
+
+// A request for a page of the entries under a prefix.
+message ListEntriesRequest {
+  // The prefix: empty for every entry of the store, or one or more segments followed by `/`, such as `anne/`. It
+  // matches whole segments.
+  string prefix = 1;
+
+  // The most entries of the page: 1 to 1000. 0 for 100.
+  int32 page_size = 2;
+
+  // The `next_page_token` of the page before, for the same prefix. Empty for the first page.
+  string page_token = 3;
+}
+
+// A page of entries.
+message ListEntriesResponse {
+  // The entries of the page, in the order of their keys.
+  repeated Entry entries = 1;
+
+  // The token of the next page. Empty after the last page.
+  string next_page_token = 2;
+}
+
+// A request to delete the entries under a prefix.
+message DeleteEntriesRequest {
+  // The prefix: empty for every entry of the store, or one or more segments followed by `/`.
+  string prefix = 1;
+}
+
+// The response to `DeleteEntries`.
+message DeleteEntriesResponse {
+  // The number of entries that were deleted.
+  int64 deleted = 1;
+}

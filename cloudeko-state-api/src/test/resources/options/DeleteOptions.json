@@ -1,0 +1,18 @@
+{
+  "valid": [
+    {
+      "etag": "1234"
+    }
+  ],
+  "unset": [
+    "etag"
+  ],
+  "invalid": [
+    {
+      "given": {
+        "etag": ""
+      },
+      "error": "Field 'etag' must not be empty."
+    }
+  ]
+}

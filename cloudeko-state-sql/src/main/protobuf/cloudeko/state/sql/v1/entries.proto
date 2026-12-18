@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package cloudeko.state.sql.v1;
+
+import "cloudeko/schema/v1/options.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "EntriesProto";
+option java_package = "dev.cloudeko.state.sql.v1";
+
+// A row of the table `entries`: one entry of one store. The stores of a database share the table.
+message EntryRow {
+  option (cloudeko.schema.v1.table) = {
+    name: "entries"
+  };
+
+  // The name of the store.
+  string store = 1 [(cloudeko.schema.v1.column) = {
+    primary_key: true
+    text: {length: 63}
+  }];
+
+  // The key, in UTF-8, so that keys sort by their bytes on every database.
+  bytes key = 2 [(cloudeko.schema.v1.column) = {
+    primary_key: true
+    bytes: {length: 1024}
+  }];
+
+  // The value, as JSON text.
+  string value = 3;
+
+  // The revision of the entry, which every write increments. The etag of the entry is the revision as text.
+  int64 revision = 4;
+
+  // When the entry expires. Unset when it does not expire.
+  google.protobuf.Timestamp expire_time = 5 [(cloudeko.schema.v1.column) = {index: true}];
+}

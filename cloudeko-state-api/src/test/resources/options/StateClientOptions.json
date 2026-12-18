@@ -1,0 +1,18 @@
+{
+  "valid": [
+    {
+      "socket": "/var/lib/cloudeko/state/state.sock"
+    }
+  ],
+  "unset": [
+    "socket"
+  ],
+  "invalid": [
+    {
+      "given": {
+        "socket": ""
+      },
+      "error": "Field 'socket' must not be empty."
+    }
+  ]
+}

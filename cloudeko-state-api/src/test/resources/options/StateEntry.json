@@ -1,0 +1,25 @@
+{
+  "valid": [
+    {
+      "key": "anne/7",
+      "value": {
+        "cart": [
+          42
+        ]
+      },
+      "etag": "1234",
+      "expireTime": "2026-12-18T12:00:00Z"
+    },
+    {
+      "key": "anne/8",
+      "value": "text",
+      "etag": "5678"
+    }
+  ],
+  "unset": [
+    "key",
+    "value",
+    "etag",
+    "expireTime"
+  ]
+}
