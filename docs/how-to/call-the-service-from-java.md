@@ -11,7 +11,7 @@ and connects again when the service has ended the connection.
    <dependency>
      <groupId>dev.cloudeko</groupId>
      <artifactId>cloudeko-state-api</artifactId>
-     <version>0.1.0</version>
+     <version>0.1.1-SNAPSHOT</version>
    </dependency>
    <dependency>
      <groupId>io.vertx</groupId>
