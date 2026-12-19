@@ -3,6 +3,7 @@ package dev.cloudeko.state.tests.contract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import com.google.protobuf.Empty;
 import com.google.protobuf.Value;
 import com.google.protobuf.util.Durations;
 import com.google.protobuf.util.Timestamps;
@@ -35,7 +36,7 @@ public abstract class TokenGrpcContractTest extends GrpcContractTest {
   class Connect {
 
     @Test
-    void answersATokenOf32RandomBytes() throws TimeoutException {
+    void returnsATokenOf32RandomBytes() throws TimeoutException {
       String store = newStoreName();
 
       Connection connection = connect(connectRequest().setStore(store));
@@ -80,6 +81,15 @@ public abstract class TokenGrpcContractTest extends GrpcContractTest {
 
   @Nested
   class Disconnect {
+
+    @Test
+    void returnsEmpty() throws TimeoutException {
+      String token = connect();
+
+      Empty response = send(StateServiceGrpcClient.Disconnect, DISCONNECT, token);
+
+      assertThat(response).isEqualTo(Empty.getDefaultInstance());
+    }
 
     @Test
     void endsTheConnection() throws TimeoutException {

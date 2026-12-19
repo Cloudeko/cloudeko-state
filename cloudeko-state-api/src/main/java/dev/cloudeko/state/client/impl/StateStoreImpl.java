@@ -1,7 +1,10 @@
 package dev.cloudeko.state.client.impl;
 
 import com.google.protobuf.Empty;
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.Value;
 import com.google.protobuf.util.Durations;
+import com.google.protobuf.util.JsonFormat;
 import com.google.protobuf.util.Timestamps;
 import dev.cloudeko.state.api.v1.Condition;
 import dev.cloudeko.state.api.v1.DeleteEntriesRequest;
@@ -22,12 +25,12 @@ import dev.cloudeko.state.client.StateEntryStream;
 import dev.cloudeko.state.client.StateException;
 import dev.cloudeko.state.client.StateStore;
 import io.vertx.core.Future;
+import io.vertx.core.json.DecodeException;
+import io.vertx.core.json.EncodeException;
+import io.vertx.core.json.Json;
 import io.vertx.grpc.common.GrpcStatus;
 import java.time.Instant;
 
-/**
- * A {@link StateStore} over a {@link StoreConnection}, which sends its calls with the token of the connection.
- */
 final class StateStoreImpl implements StateStore {
 
   private static final String BOTH_CONDITIONS = "Fields 'ifAbsent' and 'etag' must not both be set.";
@@ -42,11 +45,6 @@ final class StateStoreImpl implements StateStore {
     this.connection = new StoreConnection(client, name, options);
   }
 
-  /**
-   * Opens the first connection of the store.
-   *
-   * @return done once the service returned the token, or the failure of {@code Connect}
-   */
   Future<Void> connect() {
     return connection.connect();
   }
@@ -60,7 +58,8 @@ final class StateStoreImpl implements StateStore {
   public Future<StateEntry> get(String key) {
     GetEntryRequest request = GetEntryRequest.newBuilder().setKey(key).build();
     Future<StateEntry> entry = connection.send(StateServiceGrpcClient.GetEntry, request).map(this::toStateEntry);
-    return entry.recover(failure -> ignoreStatus(failure, GrpcStatus.NOT_FOUND));
+    return entry.recover(failure -> failure instanceof StateException exception
+        && exception.getStatus() == GrpcStatus.NOT_FOUND ? Future.succeededFuture() : Future.failedFuture(failure));
   }
 
   @Override
@@ -70,9 +69,13 @@ final class StateStoreImpl implements StateStore {
 
   @Override
   public Future<StateEntry> set(String key, Object value, SetOptions options) {
-    Future<SetEntryRequest> request = Future.future(promise -> promise.complete(setRequest(key, value, options)));
-    Future<Entry> entry = request.compose(setRequest -> connection.send(StateServiceGrpcClient.SetEntry, setRequest));
-    return entry.map(this::toStateEntry);
+    SetEntryRequest request;
+    try {
+      request = setRequest(key, value, options);
+    } catch (IllegalArgumentException failure) {
+      return Future.failedFuture(failure);
+    }
+    return connection.send(StateServiceGrpcClient.SetEntry, request).map(this::toStateEntry);
   }
 
   @Override
@@ -106,13 +109,6 @@ final class StateStoreImpl implements StateStore {
     return connection.close();
   }
 
-  /**
-   * Reads one page of the entries under a prefix.
-   *
-   * @param prefix the prefix
-   * @param pageToken the token of the page, empty for the first page
-   * @return the page
-   */
   Future<ListEntriesResponse> listPage(String prefix, String pageToken) {
     ListEntriesRequest request = ListEntriesRequest.newBuilder().setPrefix(prefix).setPageToken(pageToken).build();
     return connection.send(StateServiceGrpcClient.ListEntries, request);
@@ -121,19 +117,14 @@ final class StateStoreImpl implements StateStore {
   StateEntry toStateEntry(Entry entry) {
     Instant expireTime = entry.hasExpireTime() ? Instant.ofEpochMilli(Timestamps.toMillis(entry.getExpireTime())) : null;
     StateEntry stateEntry = new StateEntry().setKey(entry.getKey()).setEtag(entry.getEtag()).setExpireTime(expireTime);
-    return stateEntry.setValue(new EntryValue(entry.getValue()).toJson());
-  }
-
-  private <Result> Future<Result> ignoreStatus(Throwable failure, GrpcStatus status) {
-    boolean hasStatus = failure instanceof StateException exception && exception.getStatus() == status;
-    return hasStatus ? Future.succeededFuture() : Future.failedFuture(failure);
+    return stateEntry.setValue(toJson(entry.getValue()));
   }
 
   private SetEntryRequest setRequest(String key, Object value, SetOptions options) {
     if (options.isIfAbsent() && options.getEtag() != null) {
       throw new IllegalArgumentException(BOTH_CONDITIONS);
     }
-    SetEntryRequest.Builder request = SetEntryRequest.newBuilder().setKey(key).setValue(new EntryValue(value).toProtobuf());
+    SetEntryRequest.Builder request = SetEntryRequest.newBuilder().setKey(key).setValue(toProtobuf(value));
     if (options.isIfAbsent()) {
       request.setCondition(Condition.newBuilder().setAbsent(Empty.getDefaultInstance()));
     }
@@ -146,4 +137,22 @@ final class StateStoreImpl implements StateStore {
     return request.build();
   }
 
+  private Value toProtobuf(Object json) {
+    Value.Builder value = Value.newBuilder();
+    try {
+      JsonFormat.parser().merge(Json.encode(json), value);
+    } catch (EncodeException | InvalidProtocolBufferException failure) {
+      String message = "A value of type '" + json.getClass().getName() + "' is not a JSON value.";
+      throw new IllegalArgumentException(message, failure);
+    }
+    return value.build();
+  }
+
+  private Object toJson(Value value) {
+    try {
+      return Json.decodeValue(JsonFormat.printer().omittingInsignificantWhitespace().print(value));
+    } catch (DecodeException | InvalidProtocolBufferException failure) {
+      throw new IllegalStateException("The service returned a value that is not JSON.", failure);
+    }
+  }
 }

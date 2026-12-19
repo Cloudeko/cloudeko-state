@@ -30,8 +30,8 @@ message EntryRow {
   // The value, as JSON text.
   string value = 3;
 
-  // The revision of the entry, which every write increments. The etag of the entry is the revision as text.
-  int64 revision = 4;
+  // The etag of the entry's last write: 16 random bytes in base64url.
+  string etag = 4 [(cloudeko.schema.v1.column) = {text: {length: 22}}];
 
   // When the entry expires. Unset when it does not expire.
   google.protobuf.Timestamp expire_time = 5 [(cloudeko.schema.v1.column) = {index: true}];

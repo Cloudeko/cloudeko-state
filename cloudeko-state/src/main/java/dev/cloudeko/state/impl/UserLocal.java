@@ -6,15 +6,11 @@ import io.vertx.core.spi.context.storage.ContextLocal;
 import io.vertx.ext.auth.User;
 
 /**
- * The context local that holds the {@link User} of a call, which the {@link AuthenticationHandler} puts on the context
- * of the call and the methods of the service read. Vert.x loads it as a {@link VertxServiceProvider} when it creates
- * an instance, because a context local must be registered before the instance that holds it.
+ * Holds a call's {@link User} on its context. Vert.x loads it as a {@link VertxServiceProvider}, because a context
+ * local must be registered before the Vert.x instance is created.
  */
 public final class UserLocal implements VertxServiceProvider {
 
-  /**
-   * The key of the user of a call.
-   */
   static final ContextLocal<User> KEY = ContextLocal.registerLocal(User.class);
 
   @Override

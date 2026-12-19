@@ -5,7 +5,7 @@ import io.vertx.codegen.json.annotations.JsonGen;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Configuration for a {@link StateService}: its data folder and its socket.
+ * Options for a {@link StateService}.
  */
 @DataObject
 @JsonGen(publicConverter = false)
@@ -27,19 +27,16 @@ public class StateServiceOptions {
     StateServiceOptionsConverter.fromJson(json, this);
   }
 
-  /**
-   * @return the path of the data folder, or {@code null} when it is not set
-   */
   public String getDataDirectory() {
     return dataDirectory;
   }
 
   /**
-   * Set the path of the data folder, which holds the files of the {@code sqlite:} stores and nothing else. The service
-   * creates it when it is missing. It is required.
+   * Sets the data folder's path. The folder holds the files of the {@code sqlite:} stores and nothing else, and the
+   * service creates it when it is missing. It is required.
    *
-   * @param dataDirectory the path of the folder
-   * @return a reference to this, so the API can be used fluently
+   * @param dataDirectory the path
+   * @return this
    */
   public StateServiceOptions setDataDirectory(String dataDirectory) {
     if (dataDirectory == null || dataDirectory.isEmpty()) {
@@ -49,18 +46,15 @@ public class StateServiceOptions {
     return this;
   }
 
-  /**
-   * @return the path of the Unix domain socket, or {@code null} when it is not set
-   */
   public String getSocket() {
     return socket;
   }
 
   /**
-   * Set the path of the Unix domain socket that the service listens on, in a folder that exists. It is required.
+   * Sets the path of the service's Unix domain socket, in a folder that exists. It is required.
    *
-   * @param socket the path of the socket
-   * @return a reference to this, so the API can be used fluently
+   * @param socket the path
+   * @return this
    */
   public StateServiceOptions setSocket(String socket) {
     if (socket == null || socket.isEmpty()) {
@@ -70,9 +64,6 @@ public class StateServiceOptions {
     return this;
   }
 
-  /**
-   * @return a JSON representation of the options
-   */
   public JsonObject toJson() {
     JsonObject json = new JsonObject();
     StateServiceOptionsConverter.toJson(this, json);

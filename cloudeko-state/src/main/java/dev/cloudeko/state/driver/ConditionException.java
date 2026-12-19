@@ -3,7 +3,7 @@ package dev.cloudeko.state.driver;
 import io.vertx.core.VertxException;
 
 /**
- * The condition of a write or a delete does not hold.
+ * A write or a delete whose condition does not hold.
  */
 public final class ConditionException extends VertxException {
 

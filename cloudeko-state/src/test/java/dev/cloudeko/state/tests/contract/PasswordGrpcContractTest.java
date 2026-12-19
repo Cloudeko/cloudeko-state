@@ -58,7 +58,7 @@ public abstract class PasswordGrpcContractTest extends GrpcContractTest {
   }
 
   @Test
-  void neverAnswersOrLogsAPassword() throws TimeoutException {
+  void neverReturnsOrLogsAPassword() throws TimeoutException {
     String token = connect();
     Value value = Value.newBuilder().setStringValue("cart").build();
     ConnectRequest.Builder wrongConnect = testBackend().connectRequest(wrongPassword);

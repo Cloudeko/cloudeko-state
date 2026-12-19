@@ -1,8 +1,8 @@
 package dev.cloudeko.state.driver;
 
 /**
- * The username and the password of a backend, as a {@code Connect} gives them. An empty text of the request is
- * {@code null}: a value nobody gave. {@link #toString()} never shows the password.
+ * A backend's username and password, as a {@code Connect} gives them. An empty text is {@code null}.
+ * {@link #toString()} never shows the password.
  *
  * @param username the user, or {@code null}
  * @param password the password, or {@code null}
@@ -15,7 +15,9 @@ public record Credentials(String username, String password) {
   }
 
   /**
-   * @return {@code true} when neither a username nor a password is given
+   * Returns whether neither a username nor a password is given.
+   *
+   * @return {@code true} when neither is given
    */
   public boolean isEmpty() {
     return username == null && password == null;

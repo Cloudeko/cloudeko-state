@@ -21,17 +21,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * A {@link StateClient} over one Vert.x gRPC client on the socket of the service. It sends the token of a store in the
- * gRPC metadata {@code authorization}, as {@code Bearer <TOKEN>} of its {@link TokenCredentials}. It keeps the stores it made until they close, to
- * disconnect them when it closes.
- */
 public final class StateClientImpl implements StateClient {
 
-  /**
-   * The most bytes of a response: a page of entries can hold many values of up to 1 MiB each.
-   */
-  private static final long MAX_RESPONSE_SIZE = Integer.MAX_VALUE;
+  private static final long MAX_RESPONSE_BYTES = Integer.MAX_VALUE;
 
   private final Vertx vertx;
   private final GrpcClient client;
@@ -44,20 +36,25 @@ public final class StateClientImpl implements StateClient {
     if (options.getSocket() == null) {
       throw new IllegalArgumentException("Field 'socket' is missing.");
     }
-    this.client = GrpcClient.client(vertx, new GrpcClientOptions().setMaxMessageSize(MAX_RESPONSE_SIZE));
+    this.client = GrpcClient.client(vertx, new GrpcClientOptions().setMaxMessageSize(MAX_RESPONSE_BYTES));
     this.address = SocketAddress.domainSocketAddress(options.getSocket());
   }
 
   @Override
   public Future<StateStore> connect(String name, ConnectOptions options) {
     StateStoreImpl store = new StateStoreImpl(this, name, Objects.requireNonNull(options, "options"));
-    return store.connect().map(_ -> add(store));
+    Future<Void> connection = store.connect();
+    return connection.compose(_ -> {
+      stores.add(store);
+      return Future.succeededFuture(store);
+    });
   }
 
   @Override
   public Future<Void> close() {
     List<Future<Void>> disconnects = List.copyOf(stores).stream().map(StateStoreImpl::close).toList();
-    return Future.join(disconnects).eventually(client::close).mapEmpty();
+    Future<Void> disconnection = Future.join(disconnects).mapEmpty();
+    return disconnection.eventually(client::close);
   }
 
   Vertx getVertx() {
@@ -68,44 +65,21 @@ public final class StateClientImpl implements StateClient {
     stores.remove(store);
   }
 
-  /**
-   * Sends one call to the service, with the token of a connection when there is one.
-   *
-   * @param method the method of the service
-   * @param request the request
-   * @param token the token of the connection, or {@code null} for {@code Connect}
-   * @return the response, or a {@link StateException} with the status and the message of the service
-   */
   <Request, Response> Future<Response> send(ServiceMethod<Response, Request> method, Request request, String token) {
-    return client.request(address, method)
-        .map(grpcRequest -> withToken(grpcRequest, token))
-        .compose(grpcRequest -> grpcRequest.send(request))
-        .compose(this::readResponse);
-  }
-
-  private StateStore add(StateStoreImpl store) {
-    stores.add(store);
-    return store;
-  }
-
-  private <Request extends GrpcClientRequest<?, ?>> Request withToken(Request grpcRequest, String token) {
-    if (token != null) {
-      grpcRequest.headers().set(HttpHeaders.AUTHORIZATION, new TokenCredentials(token).toHttpAuthorization());
-    }
-    return grpcRequest;
-  }
-
-  /**
-   * Reads the response of a call, and turns a status other than {@code OK} into a {@link StateException}.
-   */
-  private <Response> Future<Response> readResponse(GrpcClientResponse<?, Response> response) {
-    return response.last().recover(failure -> Future.failedFuture(toStateException(response, failure)));
-  }
-
-  private Throwable toStateException(GrpcClientResponse<?, ?> response, Throwable failure) {
-    if (!(failure instanceof InvalidStatusException)) {
-      return failure;
-    }
-    return new StateException(response.status(), response.statusMessage());
+    Future<GrpcClientRequest<Request, Response>> stream = client.request(address, method);
+    Future<GrpcClientResponse<Request, Response>> response = stream.compose(grpcRequest -> {
+      if (token != null) {
+        grpcRequest.headers().set(HttpHeaders.AUTHORIZATION, new TokenCredentials(token).toHttpAuthorization());
+      }
+      return grpcRequest.send(request);
+    });
+    Future<Response> message = response.compose(GrpcClientResponse::last);
+    return message.recover(failure -> {
+      if (failure instanceof InvalidStatusException) {
+        GrpcClientResponse<Request, Response> grpcResponse = response.result();
+        return Future.failedFuture(new StateException(grpcResponse.status(), grpcResponse.statusMessage()));
+      }
+      return Future.failedFuture(failure);
+    });
   }
 }

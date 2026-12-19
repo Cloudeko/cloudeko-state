@@ -39,7 +39,7 @@ public abstract class ExpiryGrpcContractTest extends GrpcContractTest {
   }
 
   @Test
-  void neverAnswersAnExpiredEntry() throws TimeoutException {
+  void neverReturnsAnExpiredEntry() throws TimeoutException {
     GetEntryRequest request = GetEntryRequest.newBuilder().setKey("anne/7").build();
 
     Throwable failure = fail(StateServiceGrpcClient.GetEntry, request, token);
@@ -72,6 +72,40 @@ public abstract class ExpiryGrpcContractTest extends GrpcContractTest {
     Throwable failure = fail(StateServiceGrpcClient.SetEntry, set("anne/7", "new").setCondition(etag).build(), token);
 
     assertFailure(failure, GrpcStatus.ABORTED, "'anne/7'");
+  }
+
+  @Test
+  void refusesToDeleteWithTheEtagOfAnExpiredEntry() throws TimeoutException {
+    Condition etag = Condition.newBuilder().setEtag(entryWithTtl.getEtag()).build();
+    DeleteEntryRequest request = DeleteEntryRequest.newBuilder().setKey("anne/7").setCondition(etag).build();
+
+    Throwable failure = fail(StateServiceGrpcClient.DeleteEntry, request, token);
+
+    assertFailure(failure, GrpcStatus.ABORTED, "'anne/7'");
+  }
+
+  @Test
+  void writesOverAnExpiredEntryWithoutCondition() throws TimeoutException {
+    Entry entry = send(StateServiceGrpcClient.SetEntry, set("anne/7", "new").build(), token);
+
+    GetEntryRequest request = GetEntryRequest.newBuilder().setKey("anne/7").build();
+    Entry storeEntry = send(StateServiceGrpcClient.GetEntry, request, token);
+    assertThat(storeEntry.getValue().getStringValue()).isEqualTo("new");
+    assertThat(storeEntry.getEtag()).isEqualTo(entry.getEtag()).isNotEqualTo(entryWithTtl.getEtag());
+    assertThat(storeEntry.hasExpireTime()).as("expires").isFalse();
+  }
+
+  @Test
+  void dropsTheExpiryOfAnEntryWrittenAgainWithoutTtl() throws TimeoutException {
+    Duration hour = Duration.newBuilder().setSeconds(3600).build();
+    send(StateServiceGrpcClient.SetEntry, set("anne/9", "first").setTtl(hour).build(), token);
+
+    send(StateServiceGrpcClient.SetEntry, set("anne/9", "second").build(), token);
+
+    GetEntryRequest request = GetEntryRequest.newBuilder().setKey("anne/9").build();
+    Entry storeEntry = send(StateServiceGrpcClient.GetEntry, request, token);
+    assertThat(storeEntry.getValue().getStringValue()).isEqualTo("second");
+    assertThat(storeEntry.hasExpireTime()).as("expires").isFalse();
   }
 
   @Test

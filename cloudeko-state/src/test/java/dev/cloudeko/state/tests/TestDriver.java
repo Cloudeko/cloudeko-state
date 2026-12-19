@@ -72,7 +72,7 @@ public final class TestDriver implements Driver {
       return Future.succeededFuture(new Backend() {
 
         @Override
-        public TestStore store(String name) {
+        public TestStore getStore(String name) {
           return driver.stores.computeIfAbsent(name, _ -> new TestStore());
         }
 

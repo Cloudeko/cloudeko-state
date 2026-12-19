@@ -1,14 +1,13 @@
 package dev.cloudeko.state.impl;
 
-import dev.cloudeko.state.api.v1.Condition;
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.util.Durations;
+import com.google.protobuf.util.JsonFormat;
+import dev.cloudeko.state.api.v1.Condition.ConditionCase;
 import dev.cloudeko.state.api.v1.Entry;
 import dev.cloudeko.state.api.v1.SetEntryRequest;
-import dev.cloudeko.state.connection.EntryKey;
-import dev.cloudeko.state.connection.EntryValue;
-import dev.cloudeko.state.connection.Etag;
-import dev.cloudeko.state.connection.TimeToLive;
-import dev.cloudeko.state.driver.ConditionException;
-import dev.cloudeko.state.driver.Store;
+import dev.cloudeko.state.connection.internal.Entries;
+import dev.cloudeko.state.driver.Condition;
 import dev.cloudeko.state.driver.StoreEntry;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
@@ -16,48 +15,59 @@ import io.vertx.grpc.common.GrpcStatus;
 import io.vertx.grpc.server.GrpcServerRequest;
 import io.vertx.grpc.server.GrpcServerResponse;
 import io.vertx.grpc.server.StatusException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
-/**
- * Handles {@code SetEntry}: writes the value of a key, and answers the entry. The condition {@code absent} writes only
- * a key without a live entry, and {@code etag} only the entry with that etag. A condition that does not hold fails
- * the call with {@code ABORTED}.
- */
 final class SetEntryHandler extends StateHandler<SetEntryRequest, Entry> {
 
   private static final String CONDITION_NOT_SET = "Field 'condition' must set 'absent' or 'etag'.";
+  private static final int MAX_VALUE_BYTES = 1024 * 1024;
+  private static final Duration MAX_TTL = Duration.ofDays(365);
 
   @Override
   public void handle(GrpcServerRequest<SetEntryRequest, Entry> grpcRequest) {
-    grpcRequest.handler(request -> setEntry(request, grpcRequest.response()));
+    GrpcServerResponse<SetEntryRequest, Entry> response = grpcRequest.response();
+    grpcRequest.handler(request -> {
+      Future<Entry> entry = write(connection().getEntries(), request).map(StoreEntry::toProtobuf);
+      entry.onSuccess(response::end);
+      entry.onFailure(failure -> fail(response, failure));
+    });
   }
 
-  private void setEntry(SetEntryRequest request, GrpcServerResponse<?, Entry> response) {
-    Future<StoreEntry> entry = write(connection().getStore(), request);
-    entry.onSuccess(written -> response.end(written.toProtobuf()));
-    entry.onFailure(failure -> endWithFailure(response, failure));
-  }
-
-  private Future<StoreEntry> write(Store store, SetEntryRequest request) {
-    String key = new EntryKey(request.getKey()).key();
-    Buffer json = new EntryValue(request.hasValue() ? request.getValue() : null).json();
-    Duration ttl = new TimeToLive(request).duration();
-    if (!request.hasCondition()) {
-      return store.set(key, json, ttl);
+  private Future<StoreEntry> write(Entries entries, SetEntryRequest request) {
+    String key = checkKey(request.getKey());
+    Buffer json = readJson(request);
+    Duration ttl = request.hasTtl() ? readDuration("ttl", request.getTtl()) : null;
+    if (ttl != null && (ttl.isNegative() || ttl.isZero() || ttl.compareTo(MAX_TTL) > 0)) {
+      String text = Durations.toString(request.getTtl());
+      throw new StatusException(GrpcStatus.INVALID_ARGUMENT, "Field 'ttl' must be longer than 0s and at most 31536000s,"
+          + " not " + text + ".");
     }
-    Condition condition = request.getCondition();
-    return switch (condition.getConditionCase()) {
-      case ABSENT -> store.setIfAbsent(key, json, ttl);
-      case ETAG -> store.replace(key, new Etag(condition.getEtag()).etag(), json, ttl);
+    String etag = request.getCondition().getEtag();
+    ConditionCase conditionCase = request.getCondition().getConditionCase();
+    Condition condition = !request.hasCondition() ? new Condition.None() : switch (conditionCase) {
+      case ABSENT -> new Condition.Absent();
+      case ETAG -> new Condition.Matches(checkEtag(etag));
       case CONDITION_NOT_SET -> throw new StatusException(GrpcStatus.INVALID_ARGUMENT, CONDITION_NOT_SET);
     };
+    return entries.set(key, json, ttl, condition);
   }
 
-  private void endWithFailure(GrpcServerResponse<?, Entry> response, Throwable failure) {
-    if (failure instanceof ConditionException condition) {
-      response.status(GrpcStatus.ABORTED).statusMessage(condition.getMessage()).end();
-      return;
+  private Buffer readJson(SetEntryRequest request) {
+    if (!request.hasValue()) {
+      throw new StatusException(GrpcStatus.INVALID_ARGUMENT, "Field 'value' is missing.");
     }
-    fail(response, failure);
+    String text;
+    try {
+      text = JsonFormat.printer().omittingInsignificantWhitespace().print(request.getValue());
+    } catch (InvalidProtocolBufferException | IllegalArgumentException failure) {
+      throw new StatusException(GrpcStatus.INVALID_ARGUMENT, "Field 'value' is not a JSON value.");
+    }
+    byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+    if (bytes.length > MAX_VALUE_BYTES) {
+      String message = "Field 'value' must be at most 1048576 bytes as JSON, not " + bytes.length + " bytes.";
+      throw new StatusException(GrpcStatus.INVALID_ARGUMENT, message);
+    }
+    return Buffer.buffer(bytes);
   }
 }

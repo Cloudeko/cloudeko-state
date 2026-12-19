@@ -41,7 +41,7 @@ public abstract class PageGrpcContractTest extends GrpcContractTest {
       1    | 1
       1000 | 1000
       """)
-  void answersAPageOfItsSize(int pageSize, int entries) throws TimeoutException {
+  void returnsAPageOfItsSize(int pageSize, int entries) throws TimeoutException {
     ListEntriesResponse page = list(pageSize, "");
 
     assertThat(page.getEntriesList()).hasSize(entries);

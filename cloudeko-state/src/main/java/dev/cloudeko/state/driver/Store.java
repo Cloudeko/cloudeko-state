@@ -1,92 +1,57 @@
 package dev.cloudeko.state.driver;
 
 import io.vertx.core.Future;
-import io.vertx.core.buffer.Buffer;
-import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 /**
- * One store of a backend, which holds entries by key. The service checks every key, prefix, value, etag, size and
- * duration before it calls a store. A value is JSON text. An entry past its expiry is never returned, and every
- * condition treats it as absent. Calls run at the same time, and each write is atomic: of two writes with the same
- * etag, exactly one succeeds.
+ * One store of a backend, holding entries by key. Before it calls a store, the service checks every key, prefix, value,
+ * etag, size and duration, and makes each entry's etag and expiry. An expired entry is never returned, and every
+ * condition counts it as none. Calls run at the same time, and each write or delete is atomic with its condition: of
+ * two writes with one etag, exactly one succeeds.
  */
 public interface Store {
 
   /**
-   * Returns the entry of a key.
+   * Returns a key's live entry.
    *
    * @param key the key
-   * @return the entry, or empty when the key has no entry
+   * @return the entry, or empty when the key has none
    */
   Future<Optional<StoreEntry>> get(String key);
 
   /**
-   * Writes the value of a key with a new etag, whatever entry the key has.
+   * Writes an entry when the condition holds, and fails with a {@link ConditionException} when it does not.
    *
-   * @param key the key
-   * @param json the value as JSON text
-   * @param ttl how long the entry lives, or {@code null} when it does not expire
+   * @param entry the entry, with its new etag and its expiry
+   * @param condition the condition on the key's live entry
    * @return the entry as written
    */
-  Future<StoreEntry> set(String key, Buffer json, Duration ttl);
+  Future<StoreEntry> set(StoreEntry entry, Condition condition);
 
   /**
-   * Writes the value of a key with a new etag, only when the key has no entry. The future fails with a
-   * {@link ConditionException} when the key has one.
+   * Deletes a key's entry when the condition holds, and fails with a {@link ConditionException} when it does not.
    *
    * @param key the key
-   * @param json the value as JSON text
-   * @param ttl how long the entry lives, or {@code null} when it does not expire
-   * @return the entry as written
+   * @param condition the condition on the key's live entry
+   * @return {@code true} when the key had a live entry
    */
-  Future<StoreEntry> setIfAbsent(String key, Buffer json, Duration ttl);
+  Future<Boolean> delete(String key, Condition condition);
 
   /**
-   * Writes the value of a key with a new etag, only when the entry of the key has an etag. The future fails with a
-   * {@link ConditionException} when the key has no entry, or an entry with another etag.
+   * Returns a range's first live entries, in {@link KeyRange#KEY_ORDER}.
    *
-   * @param key the key
-   * @param etag the etag the entry must have
-   * @param json the value as JSON text
-   * @param ttl how long the entry lives, or {@code null} when it does not expire
-   * @return the entry as written
+   * @param range the keys to list
+   * @param limit the most entries to return
+   * @return at most {@code limit} entries
    */
-  Future<StoreEntry> replace(String key, String etag, Buffer json, Duration ttl);
+  Future<List<StoreEntry>> list(KeyRange range, int limit);
 
   /**
-   * Deletes the entry of a key.
+   * Deletes every entry of a range.
    *
-   * @param key the key
-   * @return {@code true} when the key had an entry
+   * @param range the keys to delete, with no key to start after
+   * @return how many live entries were deleted
    */
-  Future<Boolean> delete(String key);
-
-  /**
-   * Deletes the entry of a key, only when it has an etag. The future fails with a {@link ConditionException} when the
-   * key has no entry, or an entry with another etag.
-   *
-   * @param key the key
-   * @param etag the etag the entry must have
-   * @return done once the entry is deleted
-   */
-  Future<Void> delete(String key, String etag);
-
-  /**
-   * Returns a page of the entries under a prefix, in the order of their keys.
-   *
-   * @param prefix the prefix, or empty for every entry of the store
-   * @param size the most entries of the page, 1 to 1000
-   * @param lastKey the key after which the page starts, or {@code null} for the first page
-   * @return the page
-   */
-  Future<Page> list(String prefix, int size, String lastKey);
-
-  /**
-   * Deletes every entry under a prefix.
-   *
-   * @param prefix the prefix, or empty for every entry of the store
-   * @return the number of entries that were deleted, without the entries past their expiry
-   */
-  Future<Long> deleteAll(String prefix);
+  Future<Long> deleteAll(KeyRange range);
 }

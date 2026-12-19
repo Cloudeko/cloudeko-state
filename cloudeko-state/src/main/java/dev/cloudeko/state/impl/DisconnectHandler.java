@@ -1,24 +1,20 @@
 package dev.cloudeko.state.impl;
 
+import com.google.protobuf.Empty;
 import dev.cloudeko.state.api.v1.DisconnectRequest;
-import dev.cloudeko.state.api.v1.DisconnectResponse;
 import io.vertx.core.Future;
 import io.vertx.grpc.server.GrpcServerRequest;
 import io.vertx.grpc.server.GrpcServerResponse;
 
-/**
- * Handles {@code Disconnect}: ends the connection of the call.
- */
-final class DisconnectHandler extends StateHandler<DisconnectRequest, DisconnectResponse> {
+final class DisconnectHandler extends StateHandler<DisconnectRequest, Empty> {
 
   @Override
-  public void handle(GrpcServerRequest<DisconnectRequest, DisconnectResponse> grpcRequest) {
-    grpcRequest.handler(_ -> disconnect(grpcRequest.response()));
-  }
-
-  private void disconnect(GrpcServerResponse<?, DisconnectResponse> response) {
-    Future<Void> close = connection().close();
-    close.onSuccess(_ -> response.end(DisconnectResponse.getDefaultInstance()));
-    close.onFailure(failure -> fail(response, failure));
+  public void handle(GrpcServerRequest<DisconnectRequest, Empty> grpcRequest) {
+    GrpcServerResponse<DisconnectRequest, Empty> response = grpcRequest.response();
+    grpcRequest.handler(_ -> {
+      Future<Void> close = connection().close();
+      close.onSuccess(_ -> response.end(Empty.getDefaultInstance()));
+      close.onFailure(failure -> fail(response, failure));
+    });
   }
 }

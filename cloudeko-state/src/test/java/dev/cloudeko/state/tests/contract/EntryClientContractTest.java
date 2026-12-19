@@ -1,13 +1,18 @@
 package dev.cloudeko.state.tests.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.within;
 
+import dev.cloudeko.state.client.ConnectOptions;
 import dev.cloudeko.state.client.SetOptions;
 import dev.cloudeko.state.client.StateEntry;
+import dev.cloudeko.state.client.StateException;
 import dev.cloudeko.state.client.StateStore;
+import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import io.vertx.grpc.common.GrpcStatus;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -26,11 +31,11 @@ public abstract class EntryClientContractTest extends ClientContractTest {
 
       StateEntry entry = store.set("anne/7", new JsonObject().put("cart", new JsonArray().add(42.0))).await(TIMEOUT);
 
-      StateEntry stored = store.get("anne/7").await(TIMEOUT);
-      assertThat(stored.getKey()).isEqualTo("anne/7");
-      assertThat(stored.getValue()).isEqualTo(new JsonObject().put("cart", new JsonArray().add(42.0)));
-      assertThat(stored.getEtag()).isNotEmpty().isEqualTo(entry.getEtag());
-      assertThat(stored.getExpireTime()).isNull();
+      StateEntry storeEntry = store.get("anne/7").await(TIMEOUT);
+      assertThat(storeEntry.getKey()).isEqualTo("anne/7");
+      assertThat(storeEntry.getValue()).isEqualTo(new JsonObject().put("cart", new JsonArray().add(42.0)));
+      assertThat(storeEntry.getEtag()).isNotEmpty().isEqualTo(entry.getEtag());
+      assertThat(storeEntry.getExpireTime()).isNull();
     }
 
     @Test
@@ -75,10 +80,10 @@ public abstract class EntryClientContractTest extends ClientContractTest {
       StateStore store = connect();
 
       StateEntry entry = store.set("anne/7", 1.0, new SetOptions().setTtl(60_000L)).await(TIMEOUT);
-      StateEntry stored = store.get("anne/7").await(TIMEOUT);
+      StateEntry storeEntry = store.get("anne/7").await(TIMEOUT);
 
       assertThat(entry.getExpireTime()).isCloseTo(Instant.now().plusSeconds(60), within(10, ChronoUnit.SECONDS));
-      assertThat(stored.getExpireTime()).isCloseTo(entry.getExpireTime(), within(1, ChronoUnit.SECONDS));
+      assertThat(storeEntry.getExpireTime()).isCloseTo(entry.getExpireTime(), within(1, ChronoUnit.SECONDS));
     }
 
     @Test
@@ -168,6 +173,30 @@ public abstract class EntryClientContractTest extends ClientContractTest {
       store.close().await(TIMEOUT);
 
       assertThat(store.get("anne/7").failed()).as("failed").isTrue();
+    }
+
+    @Test
+    void closesTheClientAfterAConnectThatTheServiceRefused() throws TimeoutException {
+      Future<StateStore> refused = client.connect("Orders", testBackend().connectOptions());
+      Throwable failure = catchThrowable(() -> refused.await(TIMEOUT));
+
+      Future<Void> closing = client.close();
+
+      assertThat(failure).isInstanceOf(StateException.class);
+      assertThat(((StateException) failure).getStatus()).isEqualTo(GrpcStatus.INVALID_ARGUMENT);
+      closing.await(TIMEOUT);
+      assertThat(closing.succeeded()).as("closed").isTrue();
+    }
+
+    @Test
+    void closesTheClientAfterAConnectThatTheClientRefused() throws TimeoutException {
+      Throwable failure = catchThrowable(() -> client.connect("orders", new ConnectOptions()).await(TIMEOUT));
+
+      Future<Void> closing = client.close();
+
+      assertThat(failure).isInstanceOf(IllegalArgumentException.class).hasMessage("Field 'driver' is missing.");
+      closing.await(TIMEOUT);
+      assertThat(closing.succeeded()).as("closed").isTrue();
     }
   }
 }

@@ -10,11 +10,11 @@ Any program that can connect to the socket can call it.
 | --------------- | ------------------------------------- | ----------------------------------------------------- |
 | `GetStatus`     | `GET /v1/status`                      | Returns the version, and the counts of connections and backends |
 | `Connect`       | `POST /v1/connections`                | Connects to a store and returns `token`, `store` and `expire_time` |
-| `Disconnect`    | `POST /v1/connections:disconnect`     | Ends the connection of the token                      |
+| `Disconnect`    | `POST /v1/connections:disconnect`     | Ends the token's connection, and returns `{}`         |
 | `GetEntry`      | `GET /v1/entries/{key}`               | Returns the entry of a key                            |
 | `SetEntry`      | `PUT /v1/entries/{key}`               | Writes the value of a key, and returns the entry      |
 | `DeleteEntry`   | `DELETE /v1/entries/{key}`            | Deletes the entry of a key, and returns `deleted`     |
-| `ListEntries`   | `GET /v1/entries?prefix=...`          | Returns a page of the entries under a prefix, in the order of their keys |
+| `ListEntries`   | `GET /v1/entries?prefix=...`          | Returns a page of the entries under a prefix, sorted by their keys' UTF-8 bytes |
 | `DeleteEntries` | `POST /v1/entries:delete`             | Deletes the entries under a prefix, and returns how many |
 
 Every call but `Connect` carries the token of a connection in the header
@@ -35,16 +35,18 @@ request, and the call runs as the connection that the token names.
 | `value`                     | `SetEntry`                   | A JSON value of at most 1 MiB                                |
 | `ttl`                       | `SetEntry`                   | How long the entry lives: longer than 0 and at most 365 days. Without it, the entry lives until it is deleted |
 | `condition.absent`          | `SetEntry`                   | Writes only when the key has no entry                        |
-| `condition.etag`            | `SetEntry`, `DeleteEntry`    | Writes or deletes only when the entry has this etag          |
+| `condition.etag`            | `SetEntry`, `DeleteEntry`    | Writes or deletes only when the entry has this etag. It must not be empty, not even as `?condition.etag=` in an HTTP/JSON `DELETE` |
 | `prefix`                    | `ListEntries`, `DeleteEntries` | Empty for every entry, or non-empty segments each followed by `/` |
 | `page_size`                 | `ListEntries`                | 1 to 1000 entries. `0` means 100                             |
-| `page_token`                | `ListEntries`                | The `next_page_token` of the page before, with the same prefix |
+| `page_token`                | `ListEntries`                | The previous page's `next_page_token`, with the same prefix. It is that page's last key as base64url, and is not secret |
 
 ## Errors
 
 The service checks the token first: a call with a missing or ended token fails with `UNAUTHENTICATED` whatever its
 request holds. Over HTTP/JSON it answers `401` with the JSON body `{"code": 16, "message": "<MESSAGE>"}`. Every other
-error answers over HTTP/JSON with the HTTP status of its gRPC status and the message in the header `grpc-message`.
+error answers over HTTP/JSON with the HTTP status of its gRPC status and the message in the header `grpc-message`. An
+HTTP/JSON `DELETE` whose query sets an empty `condition.etag` fails with `INVALID_ARGUMENT` after the token check:
+`400` with the JSON body `{"code": 3, "message": "Field 'condition.etag' must not be empty."}`.
 
 | Status              | Message                                                          | When                                     |
 | ------------------- | ---------------------------------------------------------------- | ---------------------------------------- |

@@ -1,35 +1,28 @@
 package dev.cloudeko.state.memory.impl;
 
+import dev.cloudeko.state.driver.Condition;
 import dev.cloudeko.state.driver.ConditionException;
-import dev.cloudeko.state.driver.Page;
+import dev.cloudeko.state.driver.KeyRange;
 import dev.cloudeko.state.driver.Store;
 import dev.cloudeko.state.driver.StoreEntry;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
-import io.vertx.core.buffer.Buffer;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 
 /**
- * A {@link Store} as a sorted map of entries. Every call runs on the context of the backend, one at a time, so a
- * condition and its write are atomic. An etag is 16 random bytes in base64url.
+ * Runs every call on the backend's context, one at a time, so a condition and its write are atomic.
  */
 final class MemoryStore implements Store {
 
-  private static final int ETAG_LENGTH = 16;
-
   private final Context context;
-  private final NavigableMap<String, StoreEntry> entries = new TreeMap<>();
-  private final SecureRandom random = new SecureRandom();
+  private final NavigableMap<String, StoreEntry> entries = new TreeMap<>(KeyRange.KEY_ORDER);
 
   MemoryStore(Context context) {
     this.context = context;
@@ -37,155 +30,82 @@ final class MemoryStore implements Store {
 
   @Override
   public Future<Optional<StoreEntry>> get(String key) {
-    return onContext(() -> Optional.ofNullable(liveEntry(key, Instant.now())));
+    return onContext(() -> Optional.ofNullable(findLive(key)));
   }
 
   @Override
-  public Future<StoreEntry> set(String key, Buffer json, Duration ttl) {
-    return onContext(() -> put(key, json, ttl, Instant.now()));
+  public Future<StoreEntry> set(StoreEntry entry, Condition condition) {
+    return onContext(() -> {
+      if (!condition.holds(findLive(entry.key()))) {
+        throw new ConditionException(entry.key());
+      }
+      entries.put(entry.key(), new StoreEntry(entry.key(), entry.json().copy(), entry.etag(), entry.expireTime()));
+      return entry;
+    });
   }
 
   @Override
-  public Future<StoreEntry> setIfAbsent(String key, Buffer json, Duration ttl) {
-    return onContext(() -> putIfAbsent(key, json, ttl));
+  public Future<Boolean> delete(String key, Condition condition) {
+    return onContext(() -> {
+      StoreEntry entry = findLive(key);
+      if (!condition.holds(entry)) {
+        throw new ConditionException(key);
+      }
+      entries.remove(key);
+      return entry != null;
+    });
   }
 
   @Override
-  public Future<StoreEntry> replace(String key, String etag, Buffer json, Duration ttl) {
-    return onContext(() -> put(key, etag, json, ttl));
+  public Future<List<StoreEntry>> list(KeyRange range, int limit) {
+    return onContext(() -> {
+      Instant now = Instant.now();
+      return findIn(range).values().stream().filter(entry -> entry.isLive(now)).limit(limit).toList();
+    });
   }
 
   @Override
-  public Future<Boolean> delete(String key) {
-    return onContext(() -> remove(key));
+  public Future<Long> deleteAll(KeyRange range) {
+    return onContext(() -> {
+      Instant now = Instant.now();
+      NavigableMap<String, StoreEntry> entriesOfRange = findIn(range);
+      long count = entriesOfRange.values().stream().filter(entry -> entry.isLive(now)).count();
+      entriesOfRange.clear();
+      return count;
+    });
   }
 
-  @Override
-  public Future<Void> delete(String key, String etag) {
-    return onContext(() -> remove(key, etag));
-  }
-
-  @Override
-  public Future<Page> list(String prefix, int size, String lastKey) {
-    return onContext(() -> page(prefix, size, lastKey));
-  }
-
-  @Override
-  public Future<Long> deleteAll(String prefix) {
-    return onContext(() -> removeAll(prefix));
-  }
-
-  /**
-   * Removes the entries past their expiry. It runs on the context of the backend.
-   *
-   * @param now the time
-   */
-  void removeEntriesPastExpiry(Instant now) {
+  void removeEntriesPastExpiry() {
+    Instant now = Instant.now();
     entries.values().removeIf(entry -> !entry.isLive(now));
   }
 
-  private StoreEntry putIfAbsent(String key, Buffer json, Duration ttl) {
-    Instant now = Instant.now();
-    if (liveEntry(key, now) != null) {
-      throw new ConditionException(key);
-    }
-    return put(key, json, ttl, now);
-  }
-
-  private StoreEntry put(String key, String etag, Buffer json, Duration ttl) {
-    Instant now = Instant.now();
-    requireEtag(key, etag, now);
-    return put(key, json, ttl, now);
-  }
-
-  private boolean remove(String key) {
-    StoreEntry entry = liveEntry(key, Instant.now());
-    entries.remove(key);
-    return entry != null;
-  }
-
-  private Void remove(String key, String etag) {
-    requireEtag(key, etag, Instant.now());
-    entries.remove(key);
-    return null;
-  }
-
-  private Page page(String prefix, int size, String lastKey) {
-    Instant now = Instant.now();
-    List<StoreEntry> page = new ArrayList<>();
-    for (StoreEntry entry : entriesUnder(prefix, lastKey).values()) {
-      if (!entry.isLive(now)) {
-        continue;
-      }
-      if (page.size() == size) {
-        return new Page(page, true);
-      }
-      page.add(entry);
-    }
-    return new Page(page, false);
-  }
-
-  private long removeAll(String prefix) {
-    Instant now = Instant.now();
-    NavigableMap<String, StoreEntry> entriesOfPrefix = entriesUnder(prefix, null);
-    long count = entriesOfPrefix.values().stream().filter(entry -> entry.isLive(now)).count();
-    entriesOfPrefix.clear();
-    return count;
-  }
-
-  private StoreEntry put(String key, Buffer json, Duration ttl, Instant now) {
-    byte[] etagBytes = new byte[ETAG_LENGTH];
-    random.nextBytes(etagBytes);
-    String etag = Base64.getUrlEncoder().withoutPadding().encodeToString(etagBytes);
-    StoreEntry entry = new StoreEntry(key, json.copy(), etag, ttl == null ? null : now.plus(ttl));
-    entries.put(key, entry);
-    return entry;
-  }
-
-  private StoreEntry liveEntry(String key, Instant now) {
+  private StoreEntry findLive(String key) {
     StoreEntry entry = entries.get(key);
-    if (entry != null && !entry.isLive(now)) {
+    if (entry != null && !entry.isLive(Instant.now())) {
       entries.remove(key);
       return null;
     }
     return entry;
   }
 
-  private void requireEtag(String key, String etag, Instant now) {
-    StoreEntry entry = liveEntry(key, now);
-    if (entry == null || !entry.etag().equals(etag)) {
-      throw new ConditionException(key);
-    }
+  private NavigableMap<String, StoreEntry> findIn(KeyRange range) {
+    String lowerBound = Objects.requireNonNullElse(range.lowerBound(), "");
+    String upperBound = range.upperBound();
+    return upperBound == null
+        ? entries.tailMap(lowerBound, false)
+        : entries.subMap(lowerBound, false, upperBound, false);
   }
 
-  private NavigableMap<String, StoreEntry> entriesUnder(String prefix, String lastKey) {
-    NavigableMap<String, StoreEntry> entriesOfPrefix = prefix.isEmpty() ? entries : entriesOf(prefix);
-    return lastKey == null ? entriesOfPrefix : entriesOfPrefix.tailMap(lastKey, false);
-  }
-
-  /**
-   * Returns the entries whose keys start with the prefix, which ends with {@code /}: the keys from the prefix up to
-   * the prefix with {@code 0}, the character after {@code /}, in its place.
-   */
-  private NavigableMap<String, StoreEntry> entriesOf(String prefix) {
-    String end = prefix.substring(0, prefix.length() - 1) + "0";
-    return entries.subMap(prefix, true, end, false);
-  }
-
-  /**
-   * Runs an action on the context of the backend, which alone reads and writes the entries.
-   */
-  private <Result> Future<Result> onContext(Callable<Result> action) {
-    Promise<Result> promise = Promise.promise();
-    context.runOnContext(_ -> complete(promise, action));
+  private <Value> Future<Value> onContext(Supplier<Value> action) {
+    Promise<Value> promise = Promise.promise();
+    context.runOnContext(_ -> {
+      try {
+        promise.complete(action.get());
+      } catch (RuntimeException failure) {
+        promise.fail(failure);
+      }
+    });
     return promise.future();
-  }
-
-  private <Result> void complete(Promise<Result> promise, Callable<Result> action) {
-    try {
-      promise.complete(action.call());
-    } catch (Exception failure) {
-      promise.fail(failure);
-    }
   }
 }

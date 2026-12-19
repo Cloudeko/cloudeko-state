@@ -16,14 +16,10 @@ import io.vertx.sqlclient.Pool;
 import java.lang.System.Logger.Level;
 import java.time.Instant;
 
-/**
- * A {@link Backend} over one pool of a SQL database, whose stores share the table {@code entries}. Every minute, it
- * deletes the entries past their expiry, which no store returns in the meantime.
- */
 final class SqlBackend implements Backend {
 
   private static final System.Logger LOGGER = System.getLogger(SqlBackend.class.getName());
-  private static final long EXPIRY_INTERVAL = 60_000;
+  private static final long EXPIRY_PERIOD_MILLIS = 60_000;
 
   private final Vertx vertx;
   private final Pool pool;
@@ -35,17 +31,15 @@ final class SqlBackend implements Backend {
     this.pool = pool;
     Database database = Database.builder(pool, driver).extension(new ProtobufExtension()).build();
     this.entries = database.table(EntryRow.getDefaultInstance());
-    this.expiryTimer = vertx.setPeriodic(EXPIRY_INTERVAL, _ -> deleteEntriesPastExpiry());
-  }
-
-  private void deleteEntriesPastExpiry() {
-    Filter pastExpiry = lte("expire_time", Timestamps.fromMillis(Instant.now().toEpochMilli()));
-    Future<?> deletion = entries.execute(entries.delete().where(pastExpiry));
-    deletion.onFailure(failure -> LOGGER.log(Level.WARNING, "Entries past their expiry cannot be deleted.", failure));
+    this.expiryTimer = vertx.setPeriodic(EXPIRY_PERIOD_MILLIS, _ -> {
+      Filter pastExpiry = lte("expire_time", Timestamps.fromMillis(Instant.now().toEpochMilli()));
+      Future<Long> deletion = entries.execute(entries.delete().where(pastExpiry));
+      deletion.onFailure(failure -> LOGGER.log(Level.WARNING, "Entries past their expiry cannot be deleted.", failure));
+    });
   }
 
   @Override
-  public Store store(String name) {
+  public Store getStore(String name) {
     return new SqlStore(entries, name);
   }
 

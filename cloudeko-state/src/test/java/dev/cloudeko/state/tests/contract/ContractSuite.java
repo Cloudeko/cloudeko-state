@@ -25,7 +25,25 @@ public abstract class ContractSuite {
   }
 
   @Nested
+  class WriteValidation extends WriteValidationGrpcContractTest {
+
+    @Override
+    protected TestBackend testBackend() {
+      return ContractSuite.this.testBackend();
+    }
+  }
+
+  @Nested
   class Expiry extends ExpiryGrpcContractTest {
+
+    @Override
+    protected TestBackend testBackend() {
+      return ContractSuite.this.testBackend();
+    }
+  }
+
+  @Nested
+  class Range extends RangeGrpcContractTest {
 
     @Override
     protected TestBackend testBackend() {
@@ -71,6 +89,15 @@ public abstract class ContractSuite {
 
   @Nested
   class List extends ListClientContractTest {
+
+    @Override
+    protected TestBackend testBackend() {
+      return ContractSuite.this.testBackend();
+    }
+  }
+
+  @Nested
+  class Http extends HttpContractTest {
 
     @Override
     protected TestBackend testBackend() {

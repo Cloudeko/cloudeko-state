@@ -1,10 +1,10 @@
 package dev.cloudeko.state.client.impl;
 
+import com.google.protobuf.Empty;
 import com.google.protobuf.util.Durations;
 import dev.cloudeko.state.api.v1.ConnectRequest;
 import dev.cloudeko.state.api.v1.Connection;
 import dev.cloudeko.state.api.v1.DisconnectRequest;
-import dev.cloudeko.state.api.v1.DisconnectResponse;
 import dev.cloudeko.state.api.v1.MemoryDriver;
 import dev.cloudeko.state.api.v1.RedisDriver;
 import dev.cloudeko.state.api.v1.SqlDriver;
@@ -15,16 +15,19 @@ import io.vertx.core.Future;
 import io.vertx.grpc.common.GrpcStatus;
 import io.vertx.grpc.common.ServiceMethod;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
- * The connection of a store: the token that the service gave it. It keeps the {@link ConnectOptions} it was given,
- * and reads them again each time it connects. A call that fails with {@code UNAUTHENTICATED}, or that finds the last
- * connect failed, connects again and runs once more. Calls that need a new connection at the same time share it.
+ * A store's connection: the token that the service gave it. When a call fails with {@code UNAUTHENTICATED}, or finds
+ * that the last connect failed, it connects again with its options and repeats the call once. Calls that need a new
+ * connection at the same time share it.
  */
 final class StoreConnection {
 
   private static final String MEMORY_FIELDS = "Fields 'url', 'username' and 'password' must not be set for the driver"
       + " 'MEMORY'.";
+  private static final Predicate<Throwable> IS_UNAUTHENTICATED = failure -> failure instanceof StateException exception
+      && exception.getStatus() == GrpcStatus.UNAUTHENTICATED;
 
   private final StateClientImpl client;
   private final String name;
@@ -38,43 +41,31 @@ final class StoreConnection {
     this.options = options;
   }
 
-  /**
-   * Opens the first connection.
-   *
-   * @return done once the service returned the token, or the failure of {@code Connect}
-   */
   synchronized Future<Void> connect() {
     try {
-      ConnectRequest request = connectRequest();
+      ConnectRequest request = readConnectRequest();
       token = client.send(StateServiceGrpcClient.Connect, request, null).map(Connection::getToken);
-    } catch (IllegalArgumentException invalid) {
-      token = Future.failedFuture(invalid);
+    } catch (IllegalArgumentException failure) {
+      token = Future.failedFuture(failure);
     }
     return token.mapEmpty();
   }
 
-  /**
-   * Ends the connection. A connection that the service ended already closes as well.
-   *
-   * @return done once the service ended the connection
-   */
   Future<Void> close() {
     Future<String> lastToken;
     synchronized (this) {
       isOpen = false;
       lastToken = token;
     }
-    Future<Void> disconnect = lastToken.compose(this::disconnect).mapEmpty();
-    return disconnect.recover(this::ignoreUnauthenticated);
+    ServiceMethod<Empty, DisconnectRequest> disconnect = StateServiceGrpcClient.Disconnect;
+    DisconnectRequest request = DisconnectRequest.getDefaultInstance();
+    Future<Empty> disconnection = lastToken.compose(liveToken -> client.send(disconnect, request, liveToken));
+    Future<Empty> closing = disconnection.recover(failure -> IS_UNAUTHENTICATED.test(failure)
+        ? Future.succeededFuture()
+        : Future.failedFuture(failure));
+    return closing.mapEmpty();
   }
 
-  /**
-   * Sends a call with the token of the connection.
-   *
-   * @param method the method of the service
-   * @param request the request
-   * @return the response, or a {@link StateException} with the status and the message of the service
-   */
   <Request, Response> Future<Response> send(ServiceMethod<Response, Request> method, Request request) {
     Future<String> sendToken;
     synchronized (this) {
@@ -89,19 +80,11 @@ final class StoreConnection {
 
   private <Request, Response> Future<Response> resend(ServiceMethod<Response, Request> method, Request request,
       Throwable failure, Future<String> staleToken) {
-    Future<String> newToken = reconnect(failure, staleToken);
-    return newToken.compose(liveToken -> client.send(method, request, liveToken));
-  }
-
-  private Future<DisconnectResponse> disconnect(String liveToken) {
-    return client.send(StateServiceGrpcClient.Disconnect, DisconnectRequest.getDefaultInstance(), liveToken);
-  }
-
-  private Future<String> reconnect(Throwable failure, Future<String> staleToken) {
-    if (!hasStatus(failure, GrpcStatus.UNAUTHENTICATED)) {
+    if (!IS_UNAUTHENTICATED.test(failure)) {
       return Future.failedFuture(failure);
     }
-    return connectAgain(staleToken);
+    Future<String> newToken = connectAgain(staleToken);
+    return newToken.compose(liveToken -> client.send(method, request, liveToken));
   }
 
   private synchronized Future<String> connectAgain(Future<String> staleToken) {
@@ -111,7 +94,7 @@ final class StoreConnection {
     return token;
   }
 
-  private ConnectRequest connectRequest() {
+  private ConnectRequest readConnectRequest() {
     if (options.getDriver() == null) {
       throw new IllegalArgumentException("Field 'driver' is missing.");
     }
@@ -119,48 +102,30 @@ final class StoreConnection {
     if (options.getIdleTimeout() != null) {
       request.setIdleTimeout(Durations.fromMillis(options.getIdleTimeout()));
     }
+    String username = Objects.requireNonNullElse(options.getUsername(), "");
+    String password = Objects.requireNonNullElse(options.getPassword(), "");
     return switch (options.getDriver()) {
-      case MEMORY -> request.setMemory(memoryDriver()).build();
-      case REDIS -> request.setRedis(redisDriver()).build();
-      case SQL -> request.setSql(sqlDriver()).build();
+      case MEMORY -> {
+        if (options.getUrl() != null || options.getUsername() != null || options.getPassword() != null) {
+          throw new IllegalArgumentException(MEMORY_FIELDS);
+        }
+        yield request.setMemory(MemoryDriver.getDefaultInstance()).build();
+      }
+      case REDIS -> {
+        RedisDriver.Builder redis = RedisDriver.newBuilder().setUrl(readUrl());
+        yield request.setRedis(redis.setUsername(username).setPassword(password)).build();
+      }
+      case SQL -> {
+        SqlDriver.Builder sql = SqlDriver.newBuilder().setUrl(readUrl());
+        yield request.setSql(sql.setUsername(username).setPassword(password)).build();
+      }
     };
   }
 
-  private MemoryDriver memoryDriver() {
-    if (options.getUrl() != null || options.getUsername() != null || options.getPassword() != null) {
-      throw new IllegalArgumentException(MEMORY_FIELDS);
-    }
-    return MemoryDriver.getDefaultInstance();
-  }
-
-  private RedisDriver redisDriver() {
-    return RedisDriver.newBuilder().setUrl(url()).setUsername(username()).setPassword(password()).build();
-  }
-
-  private SqlDriver sqlDriver() {
-    return SqlDriver.newBuilder().setUrl(url()).setUsername(username()).setPassword(password()).build();
-  }
-
-  private String url() {
+  private String readUrl() {
     if (options.getUrl() == null) {
       throw new IllegalArgumentException("Field 'url' is missing.");
     }
     return options.getUrl();
-  }
-
-  private String username() {
-    return Objects.requireNonNullElse(options.getUsername(), "");
-  }
-
-  private String password() {
-    return Objects.requireNonNullElse(options.getPassword(), "");
-  }
-
-  private Future<Void> ignoreUnauthenticated(Throwable failure) {
-    return hasStatus(failure, GrpcStatus.UNAUTHENTICATED) ? Future.succeededFuture() : Future.failedFuture(failure);
-  }
-
-  private boolean hasStatus(Throwable failure, GrpcStatus status) {
-    return failure instanceof StateException exception && exception.getStatus() == status;
   }
 }

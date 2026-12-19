@@ -10,8 +10,8 @@ module dev.cloudeko.state {
   exports dev.cloudeko.state;
   exports dev.cloudeko.state.driver to dev.cloudeko.state.memory, dev.cloudeko.state.redis, dev.cloudeko.state.sql,
       dev.cloudeko.state.dist, dev.cloudeko.state.tests;
-  exports dev.cloudeko.state.connection to dev.cloudeko.state.tests;
   exports dev.cloudeko.state.connection.internal to dev.cloudeko.state.tests;
+  exports dev.cloudeko.state.connection.impl to dev.cloudeko.state.tests;
 
   provides io.vertx.core.spi.VertxServiceProvider with dev.cloudeko.state.impl.UserLocal;
 }

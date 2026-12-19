@@ -5,9 +5,6 @@ import dev.cloudeko.state.driver.Store;
 import io.vertx.core.Future;
 import io.vertx.redis.client.Redis;
 
-/**
- * A {@link Backend} over one Redis client. The entries stay in Redis when it closes.
- */
 final class RedisBackend implements Backend {
 
   private final Redis client;
@@ -17,7 +14,7 @@ final class RedisBackend implements Backend {
   }
 
   @Override
-  public Store store(String name) {
+  public Store getStore(String name) {
     return new RedisStore(client, name);
   }
 

@@ -34,7 +34,7 @@ service StateService {
   }
 
   // Ends the connection of the token. The token fails every later call with `UNAUTHENTICATED`.
-  rpc Disconnect(DisconnectRequest) returns (DisconnectResponse) {
+  rpc Disconnect(DisconnectRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       post: "/v1/connections:disconnect"
       body: "*"
@@ -167,10 +167,6 @@ message Connection {
 message DisconnectRequest {
 }
 
-// The response to `Disconnect`.
-message DisconnectResponse {
-}
-
 // The value of a key.
 message Entry {
   // The key: 1 to 1024 bytes of non-empty segments separated by `/`, such as `anne/7`.
@@ -249,7 +245,7 @@ message ListEntriesRequest {
 
 // A page of entries.
 message ListEntriesResponse {
-  // The entries of the page, in the order of their keys.
+  // The page's entries, sorted by their keys' UTF-8 bytes.
   repeated Entry entries = 1;
 
   // The token of the next page. Empty after the last page.

@@ -3,10 +3,8 @@ package dev.cloudeko.state.impl;
 import dev.cloudeko.state.api.v1.GetStatusRequest;
 import dev.cloudeko.state.api.v1.GetStatusResponse;
 import io.vertx.grpc.server.GrpcServerRequest;
+import io.vertx.grpc.server.GrpcServerResponse;
 
-/**
- * Handles {@code GetStatus}: the version of the service, and how many connections and backends it has.
- */
 final class GetStatusHandler extends StateHandler<GetStatusRequest, GetStatusResponse> {
 
   private final StateGrpcService service;
@@ -17,12 +15,11 @@ final class GetStatusHandler extends StateHandler<GetStatusRequest, GetStatusRes
 
   @Override
   public void handle(GrpcServerRequest<GetStatusRequest, GetStatusResponse> grpcRequest) {
-    grpcRequest.handler(_ -> grpcRequest.response().end(status()));
-  }
-
-  private GetStatusResponse status() {
-    GetStatusResponse.Builder status = GetStatusResponse.newBuilder().setVersion(Version.VERSION);
-    status.setConnectionCount(service.getConnectionCount()).setBackendCount(service.getBackendCount());
-    return status.build();
+    GrpcServerResponse<GetStatusRequest, GetStatusResponse> response = grpcRequest.response();
+    grpcRequest.handler(_ -> {
+      GetStatusResponse.Builder status = GetStatusResponse.newBuilder().setVersion(Version.VERSION);
+      status.setConnectionCount(service.getConnectionCount()).setBackendCount(service.getBackendCount());
+      response.end(status.build());
+    });
   }
 }

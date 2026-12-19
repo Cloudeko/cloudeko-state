@@ -60,6 +60,8 @@ the database: at most 8 for a SQL database. The service closes a backend when it
 The first connection to a SQL database creates the table of entries, `entries`, and the table of its
 version, `cloudeko_state_schema`. The user needs the right to create tables the first time.
 
+In Redis, an entry is the hash `<STORE>:<KEY>`, and the sorted set `<STORE>` lists the store's keys.
+
 ## Related
 
 - [State service](../reference/state-service.md)

@@ -10,11 +10,6 @@ import io.vertx.core.Vertx;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
-/**
- * A {@link StateEntryStream} that reads one page at a time. Its state belongs to the context it was made on: a call
- * from another thread runs on that context. It reads the next page only when its entries are all delivered and there
- * is demand.
- */
 final class StateEntryStreamImpl implements StateEntryStream {
 
   private final Context context;
@@ -38,7 +33,10 @@ final class StateEntryStreamImpl implements StateEntryStream {
 
   @Override
   public StateEntryStream handler(Handler<StateEntry> handler) {
-    onContext(() -> deliverTo(handler));
+    onContext(() -> {
+      this.handler = handler;
+      deliver();
+    });
     return this;
   }
 
@@ -70,7 +68,10 @@ final class StateEntryStreamImpl implements StateEntryStream {
     if (amount < 0) {
       throw new IllegalArgumentException("Argument 'amount' must not be negative, not " + amount + ".");
     }
-    onContext(() -> addDemand(amount));
+    onContext(() -> {
+      demand = Long.MAX_VALUE - demand < amount ? Long.MAX_VALUE : demand + amount;
+      deliver();
+    });
     return this;
   }
 
@@ -80,16 +81,6 @@ final class StateEntryStreamImpl implements StateEntryStream {
     } else {
       context.runOnContext(_ -> action.run());
     }
-  }
-
-  private void deliverTo(Handler<StateEntry> handler) {
-    this.handler = handler;
-    deliver();
-  }
-
-  private void addDemand(long amount) {
-    demand = Long.MAX_VALUE - demand < amount ? Long.MAX_VALUE : demand + amount;
-    deliver();
   }
 
   private void deliver() {

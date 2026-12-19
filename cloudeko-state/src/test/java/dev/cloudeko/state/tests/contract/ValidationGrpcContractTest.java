@@ -3,10 +3,8 @@ package dev.cloudeko.state.tests.contract;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.Duration;
-import com.google.protobuf.Empty;
 import com.google.protobuf.Value;
 import com.google.protobuf.util.Durations;
-import dev.cloudeko.state.api.v1.Condition;
 import dev.cloudeko.state.api.v1.ConnectRequest;
 import dev.cloudeko.state.api.v1.Connection;
 import dev.cloudeko.state.api.v1.DeleteEntriesRequest;
@@ -134,9 +132,9 @@ public abstract class ValidationGrpcContractTest extends GrpcContractTest {
       GetEntryRequest get = GetEntryRequest.newBuilder().setKey(key).build();
 
       Entry entry = send(StateServiceGrpcClient.SetEntry, set(key).build(), token);
-      Entry stored = send(StateServiceGrpcClient.GetEntry, get, token);
+      Entry storeEntry = send(StateServiceGrpcClient.GetEntry, get, token);
 
-      assertThat(stored.getEtag()).isEqualTo(entry.getEtag());
+      assertThat(storeEntry.getEtag()).isEqualTo(entry.getEtag());
     }
   }
 
@@ -190,97 +188,16 @@ public abstract class ValidationGrpcContractTest extends GrpcContractTest {
 
       assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "'page_token'");
     }
-  }
-
-  @Nested
-  class Values {
-
-    @Test
-    void refusesARequestWithoutAValue() throws TimeoutException {
-      String token = connect();
-      SetEntryRequest request = SetEntryRequest.newBuilder().setKey("anne/7").build();
-
-      Throwable failure = fail(StateServiceGrpcClient.SetEntry, request, token);
-
-      assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "'value'");
-    }
-
-    @Test
-    void refusesAValueOfMoreThan1MiB() throws TimeoutException {
-      String token = connect();
-      Value value = Value.newBuilder().setStringValue("a".repeat(1024 * 1024 - 1)).build();
-
-      Throwable failure = fail(StateServiceGrpcClient.SetEntry, set("anne/7").setValue(value).build(), token);
-
-      assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "'value'");
-    }
-
-    @Test
-    void takesAValueOf1MiB() throws TimeoutException {
-      String token = connect();
-      Value value = Value.newBuilder().setStringValue("a".repeat(1024 * 1024 - 2)).build();
-      GetEntryRequest get = GetEntryRequest.newBuilder().setKey("anne/7").build();
-
-      send(StateServiceGrpcClient.SetEntry, set("anne/7").setValue(value).build(), token);
-      Entry entry = send(StateServiceGrpcClient.GetEntry, get, token);
-
-      assertThat(entry.getValue()).isEqualTo(value);
-    }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', textBlock = """
-        0        | 0
-        -1       | 0
-        31536000 | 1
-        """)
-    void refusesATtlOutOfRange(long seconds, int nanos) throws TimeoutException {
+    @ValueSource(strings = { "YW5uZS8vNw", "Lw", "YW5uZS8" })
+    void refusesAPageTokenThatIsNotAKey(String pageToken) throws TimeoutException {
       String token = connect();
-      Duration ttl = Duration.newBuilder().setSeconds(seconds).setNanos(nanos).build();
+      ListEntriesRequest list = ListEntriesRequest.newBuilder().setPageToken(pageToken).build();
 
-      Throwable failure = fail(StateServiceGrpcClient.SetEntry, set("anne/7").setTtl(ttl).build(), token);
+      Throwable failure = fail(StateServiceGrpcClient.ListEntries, list, token);
 
-      assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "'ttl'");
-    }
-
-    @Test
-    void takesATtlOf365Days() throws TimeoutException {
-      String token = connect();
-      SetEntryRequest request = set("anne/7").setTtl(Durations.fromDays(365)).build();
-
-      Entry entry = send(StateServiceGrpcClient.SetEntry, request, token);
-
-      assertThat(entry.hasExpireTime()).as("has an expire time").isTrue();
-    }
-
-    @Test
-    void refusesAnEmptyEtag() throws TimeoutException {
-      String token = connect();
-      SetEntryRequest request = set("anne/7").setCondition(Condition.newBuilder().setEtag("")).build();
-
-      Throwable failure = fail(StateServiceGrpcClient.SetEntry, request, token);
-
-      assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "'condition.etag'");
-    }
-
-    @Test
-    void refusesAnEmptyCondition() throws TimeoutException {
-      String token = connect();
-      SetEntryRequest request = set("anne/7").setCondition(Condition.getDefaultInstance()).build();
-
-      Throwable failure = fail(StateServiceGrpcClient.SetEntry, request, token);
-
-      assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "'condition'");
-    }
-
-    @Test
-    void refusesAbsentOnADelete() throws TimeoutException {
-      String token = connect();
-      Condition absent = Condition.newBuilder().setAbsent(Empty.getDefaultInstance()).build();
-      DeleteEntryRequest request = DeleteEntryRequest.newBuilder().setKey("anne/7").setCondition(absent).build();
-
-      Throwable failure = fail(StateServiceGrpcClient.DeleteEntry, request, token);
-
-      assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "'condition.absent'");
+      assertFailure(failure, GrpcStatus.INVALID_ARGUMENT, "Field 'page_token' is not a token of a page of prefix ''.");
     }
   }
 }

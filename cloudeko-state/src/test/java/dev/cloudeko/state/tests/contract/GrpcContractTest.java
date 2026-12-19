@@ -26,7 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 
 public abstract class GrpcContractTest extends ContractTest {
 
-  private static final long MAX_MESSAGE_SIZE = 64L * 1024 * 1024;
+  private static final long MAX_MESSAGE_BYTES = 64L * 1024 * 1024;
 
   protected final List<String> responses = new CopyOnWriteArrayList<>();
 
@@ -34,7 +34,7 @@ public abstract class GrpcContractTest extends ContractTest {
 
   @BeforeEach
   void createGrpcClient() {
-    grpc = GrpcClient.client(vertx, new GrpcClientOptions().setMaxMessageSize(MAX_MESSAGE_SIZE));
+    grpc = GrpcClient.client(vertx, new GrpcClientOptions().setMaxMessageSize(MAX_MESSAGE_BYTES));
   }
 
   @AfterEach

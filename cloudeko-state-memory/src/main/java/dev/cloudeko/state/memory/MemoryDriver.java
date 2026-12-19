@@ -7,9 +7,8 @@ import dev.cloudeko.state.memory.impl.MemorySpecification;
 import java.nio.file.Path;
 
 /**
- * The driver of the {@code memory} stores: entries in the memory of the service, which are fast and gone when the
- * service stops. The driver has one backend, which it creates on the first connection and keeps: its entries outlive
- * the connections, so a caller that connects again finds them.
+ * The {@code memory} driver: entries in the service's memory, gone when it stops. Its one backend outlives the
+ * connections, so a caller that connects again finds its entries.
  */
 public final class MemoryDriver implements Driver {
 

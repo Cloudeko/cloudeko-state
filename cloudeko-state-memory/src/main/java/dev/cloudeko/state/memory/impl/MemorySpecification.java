@@ -6,8 +6,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 
 /**
- * The specification of the one memory backend of a driver, which it creates when it is first opened, and keeps open.
- * It is equal only to itself, so every connection of the driver shares its backend.
+ * Names a memory driver's one backend. It equals only itself, so all the driver's connections share that backend.
  */
 public final class MemorySpecification implements BackendSpecification {
 

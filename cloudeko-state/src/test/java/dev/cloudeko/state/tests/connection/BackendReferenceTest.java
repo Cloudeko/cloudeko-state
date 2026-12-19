@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.within;
 
 import com.google.protobuf.util.Timestamps;
+import dev.cloudeko.state.connection.impl.BackendReferenceImpl;
 import dev.cloudeko.state.connection.internal.BackendReference;
 import dev.cloudeko.state.connection.internal.Connection;
 import dev.cloudeko.state.driver.BackendSpecification;
@@ -39,19 +40,23 @@ class BackendReferenceTest extends VertxTest {
     context = vertx.getOrCreateContext();
   }
 
-  private <Result> Result onContext(Supplier<Future<Result>> action) throws TimeoutException {
-    Promise<Result> promise = Promise.promise();
-    context.runOnContext(_ -> Future.succeededFuture().compose(_ -> action.get()).onComplete(promise));
+  private <Value> Value onContext(Supplier<Future<Value>> action) throws TimeoutException {
+    Promise<Value> promise = Promise.promise();
+    context.runOnContext(_ -> {
+      try {
+        action.get().onComplete(promise);
+      } catch (RuntimeException failure) {
+        promise.fail(failure);
+      }
+    });
     return promise.future().await(TIMEOUT);
   }
 
   private BackendReference create(BackendSpecification specification) throws TimeoutException {
-    return onContext(() -> Future.succeededFuture(reference(specification)));
-  }
-
-  private BackendReference reference(BackendSpecification specification) {
-    BackendReference backend = BackendReference.create(context, specification);
-    return backend.closeHandler(_ -> closeHandlerCount.incrementAndGet());
+    return onContext(() -> {
+      BackendReference backend = new BackendReferenceImpl(context, specification);
+      return Future.succeededFuture(backend.closeHandler(_ -> closeHandlerCount.incrementAndGet()));
+    });
   }
 
   private BackendReference create() throws TimeoutException {
@@ -71,7 +76,10 @@ class BackendReferenceTest extends VertxTest {
   }
 
   private void restartIdleTimer(Connection connection) throws TimeoutException {
-    onContext(() -> Future.succeededFuture().andThen(_ -> connection.restartIdleTimer()));
+    onContext(() -> {
+      connection.restartIdleTimer();
+      return Future.succeededFuture();
+    });
   }
 
   private Instant expireTime(Connection connection) {
@@ -163,6 +171,18 @@ class BackendReferenceTest extends VertxTest {
     }
 
     @Test
+    void completesTheEndOfTheConnection() throws TimeoutException {
+      BackendReference backend = create();
+      Connection connection = connect(backend, IDLE_TIMEOUT);
+      Connection otherConnection = connect(backend, IDLE_TIMEOUT);
+
+      onContext(connection::close);
+
+      assertThat(connection.getEnd().succeeded()).as("ended").isTrue();
+      assertThat(otherConnection.getEnd().isComplete()).as("other ended").isFalse();
+    }
+
+    @Test
     void keepsTheBackendWhileAConnectionUsesIt() throws TimeoutException {
       BackendReference backend = create();
       Connection connection = connect(backend, IDLE_TIMEOUT);
@@ -209,6 +229,7 @@ class BackendReferenceTest extends VertxTest {
       onContext(backend::close);
 
       assertThat(isLive(backend, connection)).as("live").isFalse();
+      assertThat(connection.getEnd().succeeded()).as("ended").isTrue();
       assertThat(driver.getCloseCount()).isEqualTo(1);
       assertThat(closeHandlerCount).hasValue(1);
     }
@@ -235,6 +256,7 @@ class BackendReferenceTest extends VertxTest {
       vertx.timer(500).await(TIMEOUT);
 
       assertThat(isLive(backend, connection)).as("live").isFalse();
+      assertThat(connection.getEnd().succeeded()).as("ended").isTrue();
       assertThat(driver.getCloseCount()).isEqualTo(1);
       assertThat(closeHandlerCount).hasValue(1);
     }

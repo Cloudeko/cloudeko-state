@@ -2,43 +2,52 @@ package dev.cloudeko.state.impl;
 
 import dev.cloudeko.state.api.v1.ListEntriesRequest;
 import dev.cloudeko.state.api.v1.ListEntriesResponse;
-import dev.cloudeko.state.connection.KeyPrefix;
-import dev.cloudeko.state.connection.PageSize;
-import dev.cloudeko.state.connection.PageToken;
-import dev.cloudeko.state.driver.Page;
-import dev.cloudeko.state.driver.StoreEntry;
+import dev.cloudeko.state.connection.internal.Page;
 import io.vertx.core.Future;
+import io.vertx.grpc.common.GrpcStatus;
 import io.vertx.grpc.server.GrpcServerRequest;
 import io.vertx.grpc.server.GrpcServerResponse;
-import java.util.List;
+import io.vertx.grpc.server.StatusException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
-/**
- * Handles {@code ListEntries}: answers a page of the entries under a prefix, in the order of their keys, with the
- * token of the next page when there is one.
- */
 final class ListEntriesHandler extends StateHandler<ListEntriesRequest, ListEntriesResponse> {
+
+  private static final int DEFAULT_PAGE_SIZE = 100;
+  private static final int MAX_PAGE_SIZE = 1000;
 
   @Override
   public void handle(GrpcServerRequest<ListEntriesRequest, ListEntriesResponse> grpcRequest) {
-    grpcRequest.handler(request -> listEntries(request, grpcRequest.response()));
+    GrpcServerResponse<ListEntriesRequest, ListEntriesResponse> response = grpcRequest.response();
+    grpcRequest.handler(request -> {
+      String prefix = checkPrefix(request.getPrefix());
+      int size = request.getPageSize();
+      if (size < 0 || size > MAX_PAGE_SIZE) {
+        throw new StatusException(GrpcStatus.INVALID_ARGUMENT, "Field 'page_size' must be 0 to 1000, not " + size
+            + ".");
+      }
+      String lastKey = readLastKey(request.getPageToken(), prefix);
+      Future<Page> page = connection().getEntries().list(prefix, lastKey, size == 0 ? DEFAULT_PAGE_SIZE : size);
+      Future<ListEntriesResponse> entries = page.map(Page::toProtobuf);
+      entries.onSuccess(response::end);
+      entries.onFailure(failure -> fail(response, failure));
+    });
   }
 
-  private void listEntries(ListEntriesRequest request, GrpcServerResponse<?, ListEntriesResponse> response) {
-    KeyPrefix prefix = new KeyPrefix(request.getPrefix());
-    int size = new PageSize(request.getPageSize()).size();
-    String lastKey = new PageToken(request.getPageToken(), prefix).lastKey();
-    Future<Page> page = connection().getStore().list(prefix.prefix(), size, lastKey);
-    page.onSuccess(entries -> response.end(toResponse(entries)));
-    page.onFailure(failure -> fail(response, failure));
-  }
-
-  private ListEntriesResponse toResponse(Page page) {
-    List<StoreEntry> entries = page.entries();
-    ListEntriesResponse.Builder response = ListEntriesResponse.newBuilder();
-    entries.forEach(entry -> response.addEntries(entry.toProtobuf()));
-    if (page.hasMore() && !entries.isEmpty()) {
-      response.setNextPageToken(new PageToken(entries.getLast().key()).encode());
+  private String readLastKey(String token, String prefix) {
+    if (token.isEmpty()) {
+      return null;
     }
-    return response.build();
+    String key;
+    try {
+      key = checkKey(new String(Base64.getUrlDecoder().decode(token), StandardCharsets.UTF_8));
+    } catch (IllegalArgumentException | StatusException failure) {
+      key = null;
+    }
+    if (key == null || !key.startsWith(prefix)) {
+      String message = "Field 'page_token' is not a token of a page of prefix '" + prefix + "'.";
+      throw new StatusException(GrpcStatus.INVALID_ARGUMENT, message);
+    }
+    return key;
   }
 }

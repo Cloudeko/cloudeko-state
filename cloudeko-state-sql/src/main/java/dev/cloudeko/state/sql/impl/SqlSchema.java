@@ -6,26 +6,31 @@ import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.SqlResult;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collector;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The tables of the service in one database, which it creates and upgrades itself as a backend opens. It runs the
- * migrations that the table {@code cloudeko_state_schema} does not list, in order, each in a transaction of its own
- * where the database has them, and records each version in that table. It holds the lock of the database while it
- * does, and checks each version again in its transaction, so two services that open one database at once apply each
- * migration once.
+ * Creates and upgrades the service's tables when a backend opens. Under the database's lock, it runs each migration
+ * that {@code cloudeko_state_schema} lacks in its own transaction, and checks the version again inside it, so two
+ * services that open one database at once run each migration once. A migration's script is the resource
+ * {@code /dev/cloudeko/state/sql/migrations/<VERSION>/<DATABASE>/V<VERSION>.sql}. Blank lines separate its statements,
+ * and it skips comment lines and {@code GO}.
  */
 final class SqlSchema {
 
-  /**
-   * The versions of the migrations, in order. Each is a folder of {@code src/main/migrations} of this module.
-   */
   private static final List<String> VERSIONS = List.of("20261218134000");
+  private static final String SELECT_VERSIONS = "SELECT version FROM cloudeko_state_schema";
+  private static final List<String> COMMIT = List.of("COMMIT");
+  private static final List<String> ROLLBACK = List.of("ROLLBACK");
 
   private final Vertx vertx;
   private final Pool pool;
@@ -37,24 +42,16 @@ final class SqlSchema {
     this.database = database;
   }
 
-  /**
-   * Applies the migrations that the database lacks.
-   *
-   * @return done once the database has every migration
-   */
   public Future<Void> migrate() {
     return pool.withConnection(this::migrate);
   }
 
-  /**
-   * Applies the missing migrations while the connection holds the lock of the schema, and then frees the lock.
-   */
   private Future<Void> migrate(SqlConnection connection) {
-    Future<Void> migrations = query(connection, database.lock())
-        .compose(_ -> query(connection, List.of(database.createSchemaTable())))
-        .compose(_ -> versions(connection))
-        .compose(versions -> migrateMissing(connection, versions));
-    return migrations.eventually(() -> query(connection, database.unlock()));
+    Future<Void> lock = execute(connection, database.lock());
+    Future<Void> schemaTable = lock.compose(_ -> execute(connection, List.of(database.createSchemaTable())));
+    Future<Set<String>> versions = schemaTable.compose(_ -> readVersions(connection));
+    Future<Void> migrations = versions.compose(databaseVersions -> migrateMissing(connection, databaseVersions));
+    return migrations.eventually(() -> execute(connection, database.unlock()));
   }
 
   private Future<Void> migrateMissing(SqlConnection connection, Set<String> versions) {
@@ -67,42 +64,37 @@ final class SqlSchema {
     return migrations;
   }
 
-  /**
-   * Applies one migration in a transaction, unless another service applied it while this one waited for the lock.
-   */
   private Future<Void> migrate(SqlConnection connection, String version) {
-    Future<Void> migration = transaction(connection, database.begin())
-        .compose(_ -> versions(connection))
-        .compose(versions -> versions.contains(version) ? Future.succeededFuture() : writeMigration(connection, version))
-        .compose(_ -> transaction(connection, "COMMIT"));
-    return migration.recover(failure -> rollBack(connection, failure));
-  }
-
-  private Future<Void> rollBack(SqlConnection connection, Throwable failure) {
-    return transaction(connection, "ROLLBACK").transform(_ -> Future.failedFuture(failure));
+    boolean hasTransaction = database.begin() != null;
+    Future<Void> transaction = execute(connection, hasTransaction ? List.of(database.begin()) : List.of());
+    Future<Set<String>> versions = transaction.compose(_ -> readVersions(connection));
+    Future<Void> migration = versions.compose(databaseVersions -> databaseVersions.contains(version)
+        ? Future.succeededFuture()
+        : writeMigration(connection, version));
+    Future<Void> commit = migration.compose(_ -> execute(connection, hasTransaction ? COMMIT : List.of()));
+    Future<Void> rollback = commit.recover(_ -> execute(connection, hasTransaction ? ROLLBACK : List.of()));
+    return rollback.transform(_ -> commit);
   }
 
   private Future<Void> writeMigration(SqlConnection connection, String version) {
     String insert = "INSERT INTO cloudeko_state_schema (version) VALUES ('" + version + "')";
-    Future<List<String>> statements = vertx.executeBlocking(() -> statements(database.readMigration(version)));
-    Future<Void> migration = statements.compose(script -> query(connection, script));
-    return migration.compose(_ -> query(connection, List.of(insert)));
+    Future<String> script = vertx.executeBlocking(() -> readMigration(version));
+    Future<List<String>> statements = script.map(text -> {
+      Stream<String> lines = text.lines().filter(line -> !line.startsWith("--") && !line.strip().equals("GO"));
+      String body = lines.collect(Collectors.joining("\n"));
+      Stream<String> parts = Arrays.stream(body.split("\\n\\s*\\n")).map(String::strip);
+      return parts.filter(statement -> !statement.isEmpty()).toList();
+    });
+    Future<Void> migration = statements.compose(scriptStatements -> execute(connection, scriptStatements));
+    return migration.compose(_ -> execute(connection, List.of(insert)));
   }
 
-  /**
-   * Runs a statement of the transaction of a migration, on a database that has transactions of its schema.
-   */
-  private Future<Void> transaction(SqlConnection connection, String statement) {
-    return database.begin() == null ? Future.succeededFuture() : query(connection, List.of(statement));
-  }
-
-  private Future<Set<String>> versions(SqlConnection connection) {
+  private Future<Set<String>> readVersions(SqlConnection connection) {
     Collector<Row, ?, Set<String>> versions = Collectors.mapping(row -> row.getString(0), Collectors.toSet());
-    String select = "SELECT version FROM cloudeko_state_schema";
-    return connection.query(select).collecting(versions).execute().map(SqlResult::value);
+    return connection.query(SELECT_VERSIONS).collecting(versions).execute().map(SqlResult::value);
   }
 
-  private Future<Void> query(SqlConnection connection, List<String> statements) {
+  private Future<Void> execute(SqlConnection connection, List<String> statements) {
     Future<Void> execution = Future.succeededFuture();
     for (String statement : statements) {
       execution = execution.compose(_ -> connection.query(statement).execute().mapEmpty());
@@ -110,14 +102,16 @@ final class SqlSchema {
     return execution;
   }
 
-  /**
-   * Splits a migration script into its statements: they are separated by blank lines, and the comment lines and the
-   * batch separators {@code GO} of the script are not statements.
-   */
-  private List<String> statements(String script) {
-    Stream<String> lines = script.lines().filter(line -> !line.startsWith("--") && !line.strip().equals("GO"));
-    String text = lines.collect(Collectors.joining("\n"));
-    Stream<String> statements = Arrays.stream(text.split("\\n\\s*\\n")).map(String::strip);
-    return statements.filter(statement -> !statement.isEmpty()).toList();
+  private String readMigration(String version) {
+    String folder = database.name().toLowerCase(Locale.ROOT);
+    String file = "/dev/cloudeko/state/sql/migrations/" + version + "/" + folder + "/V" + version + ".sql";
+    try (InputStream resource = SqlSchema.class.getResourceAsStream(file)) {
+      if (resource == null) {
+        throw new IllegalStateException("Migration '" + file + "' is missing.");
+      }
+      return new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException failure) {
+      throw new UncheckedIOException("Migration '" + file + "' cannot be read.", failure);
+    }
   }
 }

@@ -5,7 +5,7 @@ import io.vertx.codegen.json.annotations.JsonGen;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Configuration for {@link StateStore#delete(String, DeleteOptions)}: the condition of the delete.
+ * Options for {@link StateStore#delete(String, DeleteOptions)}.
  */
 @DataObject
 @JsonGen(publicConverter = false)
@@ -25,19 +25,15 @@ public class DeleteOptions {
     DeleteOptionsConverter.fromJson(json, this);
   }
 
-  /**
-   * @return the etag that the entry must have, or {@code null} when it is not set
-   */
   public String getEtag() {
     return etag;
   }
 
   /**
-   * Set the etag that the entry of the key must have for the delete to run, as {@link StateEntry#getEtag()} returned
-   * it.
+   * Sets the etag that the key's entry must have for the delete to run, as {@link StateEntry#getEtag()} returns it.
    *
    * @param etag the etag
-   * @return a reference to this, so the API can be used fluently
+   * @return this
    */
   public DeleteOptions setEtag(String etag) {
     if (etag == null || etag.isEmpty()) {
@@ -47,9 +43,6 @@ public class DeleteOptions {
     return this;
   }
 
-  /**
-   * @return a JSON representation of the options
-   */
   public JsonObject toJson() {
     JsonObject json = new JsonObject();
     DeleteOptionsConverter.toJson(this, json);

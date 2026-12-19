@@ -65,14 +65,6 @@
       "allPublicMethods": true
     },
     {
-      "type": "dev.cloudeko.state.api.v1.DisconnectResponse",
-      "allPublicMethods": true
-    },
-    {
-      "type": "dev.cloudeko.state.api.v1.DisconnectResponse$Builder",
-      "allPublicMethods": true
-    },
-    {
       "type": "dev.cloudeko.state.api.v1.Entry",
       "allPublicMethods": true
     },

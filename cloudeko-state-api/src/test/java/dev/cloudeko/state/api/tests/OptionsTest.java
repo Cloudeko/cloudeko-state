@@ -18,16 +18,13 @@ import org.junit.jupiter.api.Test;
 
 class OptionsTest {
 
-  private JsonObject fixture(String name) throws IOException {
-    try (InputStream resource = OptionsTest.class.getResourceAsStream("/options/" + name + ".json")) {
-      return new JsonObject(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
-    }
-  }
-
   private <Options> void assertFixture(String name, Function<JsonObject, Options> fromJson,
       Function<Options, JsonObject> toJson,
       Function<Options, Options> copy) throws IOException {
-    JsonObject fixture = fixture(name);
+    JsonObject fixture;
+    try (InputStream resource = OptionsTest.class.getResourceAsStream("/options/" + name + ".json")) {
+      fixture = new JsonObject(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
+    }
     for (Object valid : fixture.getJsonArray("valid", new JsonArray())) {
       Options options = fromJson.apply((JsonObject) valid);
       assertThat(toJson.apply(options)).isEqualTo(valid);

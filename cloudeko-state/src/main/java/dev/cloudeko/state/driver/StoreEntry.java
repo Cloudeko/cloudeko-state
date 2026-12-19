@@ -10,28 +10,30 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 
 /**
- * An entry of a store.
+ * A store's entry.
  *
  * @param key the key
  * @param json the value as JSON text
- * @param etag the etag of the last write of the entry
- * @param expireTime when the entry expires, or {@code null} when it does not expire
+ * @param etag the etag of the entry's last write
+ * @param expireTime when the entry expires, or {@code null} when it never does
  */
 public record StoreEntry(String key, Buffer json, String etag, Instant expireTime) {
 
   /**
-   * Returns whether the entry has not expired at a time.
+   * Returns whether the entry is live at a time.
    *
    * @param now the time
-   * @return {@code true} when the entry does not expire, or expires after {@code now}
+   * @return {@code true} when the entry never expires, or expires after {@code now}
    */
   public boolean isLive(Instant now) {
     return expireTime == null || expireTime.isAfter(now);
   }
 
   /**
-   * @return the entry as the protocol answers it
-   * @throws IllegalStateException when the store returned a value that is not JSON
+   * Returns the entry as the service's calls return it.
+   *
+   * @return the entry
+   * @throws IllegalStateException when the value is not JSON
    */
   public Entry toProtobuf() {
     Value.Builder value = Value.newBuilder();
