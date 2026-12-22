@@ -6,19 +6,19 @@ and connects again when the service has ended the connection.
 1. Import the Vert.x BOM `io.vertx:vertx-dependencies` 5.2.1 or later, which sets the version of
    `vertx-grpc-client`, and add the dependencies:
 
-   <!-- x-release-please-start-version -->
+   <!-- x-release-please-released-start-version -->
    ```xml
    <dependency>
      <groupId>dev.cloudeko</groupId>
      <artifactId>cloudeko-state-api</artifactId>
-     <version>0.1.1-SNAPSHOT</version>
+     <version>0.1.0</version>
    </dependency>
    <dependency>
      <groupId>io.vertx</groupId>
      <artifactId>vertx-grpc-client</artifactId>
    </dependency>
    ```
-   <!-- x-release-please-end -->
+   <!-- x-release-please-released-end -->
 
 2. In a named module, require the API:
 
