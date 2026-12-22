@@ -12,12 +12,6 @@
     ".": {
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
-        "cloudeko-state-api/pom.xml",
-        "cloudeko-state/pom.xml",
-        "cloudeko-state-memory/pom.xml",
-        "cloudeko-state-redis/pom.xml",
-        "cloudeko-state-sql/pom.xml",
-        "cloudeko-state-dist/pom.xml",
         "docs/how-to/call-the-service-from-java.md"
       ]
     }
