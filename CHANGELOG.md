@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/Cloudeko/cloudeko-state/compare/v0.1.0...v0.1.1) (2026-12-24)
+
+
+### Fixes
+
+* the metadata of the native image comes from the build ([6deef4a](https://github.com/Cloudeko/cloudeko-state/commit/6deef4a14b7b8b2337b871f6b4f573995e22cca5))
+
 ## 0.1.0 (2026-12-19)
 
 
